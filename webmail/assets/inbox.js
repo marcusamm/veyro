@@ -440,7 +440,9 @@
       const result = await api('folders', {signal: request.signal});
       if (request.signal.aborted) return;
       const rank = f => Object.hasOwn(folderNames, f.role) ? Object.keys(folderNames).indexOf(f.role) : 99;
-      folders = (result.folders || []).sort((a, b) => rank(a) - rank(b));
+      const updated = (result.folders || []).sort((a, b) => rank(a) - rank(b));
+      if (countsOnly && JSON.stringify(folders) === JSON.stringify(updated)) return;
+      folders = updated;
       const linkedFolder = pendingLink.get('folder'), linkedMessage = pendingLink.get('mail');
       if (linkedFolder && linkedMessage) {
         const linkedOwner = pendingLink.get('account');
@@ -464,7 +466,7 @@
       chooseFolder(first);
     } catch (error) {
       if (!request.signal.aborted && !countsOnly) listState(message(error), loadFolders);
-    }
+    } finally { if (folderRequest === request) folderRequest = null; }
   }
   function chooseFolder(f, view = '', label = '') {
     clearTimeout(searchTimer);
@@ -556,7 +558,34 @@
     byId('paper').replaceChildren(empty);
     byId('reader').scrollTop = 0;
   }
-  async function loadList(more = false, quietly = false) {
+  // Keep the same buttons for unchanged messages, including the keyboard user's active row.
+  function reconcileRows(items) {
+    const list = byId('messages');
+    const previous = new Map(messages.map(item => [mailKey(item), item]));
+    const rows = new Map(Array.from(list.children, row => [row.dataset.key, row]));
+    const active = document.activeElement;
+    const activeKey = active.closest('#messages li')?.dataset.key;
+    const focusSelector = active.matches('.more-actions') ? '.more-actions' : '.message-row';
+    let position = list.firstElementChild;
+    for (const item of items) {
+      const key = mailKey(item);
+      let row = rows.get(key);
+      if (!row) row = messageRow(item);
+      else if (JSON.stringify(previous.get(key)) !== JSON.stringify(item)) {
+        const updated = messageRow(item);
+        if (position === row) position = updated;
+        row.replaceWith(updated);
+        row = updated;
+      }
+      rows.delete(key);
+      if (row !== position) list.insertBefore(row, position);
+      position = row.nextElementSibling;
+    }
+    for (const row of rows.values()) row.remove();
+    if (activeKey && document.activeElement !== active)
+      (rowFor(activeKey)?.closest('li').querySelector(focusSelector) || byId('folder-title')).focus({preventScroll:true});
+  }
+  async function loadList(more = false, quietly = false, rebuildCursor = false) {
     if (!folder || (more && !cursor)) return;
     listRequest?.abort();
     const request = listRequest = new AbortController();
@@ -574,7 +603,7 @@
           byId('messages').replaceChildren();
           listState(message(error), () => loadList());
         }
-      }
+      } finally { if (listRequest === request) listRequest = null; }
       return;
     }
     const params = new URLSearchParams({folder: folder.id});
@@ -585,9 +614,9 @@
     if (label) params.set('label', label);
     const view = sidebarView || byId('folder-view').value;
     if (view) params.set(Object.hasOwn(categories, view) ? 'category' : 'view', view);
-    if (more) params.set('cursor', cursor);
-    else if (!quietly) {
-      listExtended = false;
+    if (more && !rebuildCursor) params.set('cursor', cursor);
+    else if (!more && !quietly) {
+      listExtended = false; retainedKeys.clear();
       clearReader(); cursor = null; messages = [];
       byId('messages').replaceChildren(); byId('mail-count').textContent = ''; byId('list-scroll').scrollTop = 0;
     }
@@ -596,30 +625,56 @@
       listState(more ? 'Henter ældre mails …' : 'Henter mails …');
     }
     try {
-      const result = await api('messages?' + params, {signal: request.signal});
-      if (request.signal.aborted) return;
-      if (more) listExtended = true;
+      const items = more && !rebuildCursor ? messages.filter(item => !retainedKeys.has(mailKey(item))) : [];
+      const seen = new Set(items.map(mailKey));
+      let result, pagesFetched = 0;
+      // A head refresh can leave older pages on screen. Resume from its fresh
+      // server cursor and traverse those pages on demand before extending the list.
+      do {
+        result = await api('messages?' + params, {signal: request.signal});
+        if (request.signal.aborted) return;
+        for (const item of result.messages || []) {
+          if (['all','important','starred','labels'].includes(view) && (!item.folder || !sourceOf(item)))
+            throw new ApiError('Mailens oprindelige mappe mangler. Opdater visningen.', 409);
+          item.folder ||= folder.id;
+          const key = mailKey(item);
+          if (!seen.has(key)) { seen.add(key); items.push(item); }
+        }
+        pagesFetched++;
+        if (result.nextCursor) params.set('cursor', result.nextCursor);
+      } while (more && result.nextCursor && items.length <= messages.length && pagesFetched < 4);
       availableLabels = result.availableLabels || [];
       drawFilters(label);
-      if (quietly) { messages = []; byId('messages').replaceChildren(); }
-      const seen = new Set(messages.map(mailKey));
-      const rows = [];
-      for (const item of result.messages || []) {
-        if (['all','important','starred','labels'].includes(view) && (!item.folder || !sourceOf(item))) {
-          throw new ApiError('Mailens oprindelige mappe mangler. Opdater visningen.', 409);
+      let nextCursor = result.nextCursor || null;
+      const remaining = new Set();
+      if ((quietly || more) && result.nextCursor && (listExtended || byId('messages').contains(document.activeElement))) {
+        // Rows after the last overlap may have shifted to the next page. Keep
+        // them visible while using the new cursor for future requests.
+        let end = messages.length;
+        while (end && !seen.has(mailKey(messages[end - 1]))) end--;
+        // An overlap with the previously loaded range joins the two pages.
+        // Its older cursor remains valid across new arrivals, even after a shift.
+        const joined = quietly && end > 0 && end < messages.length && !retainedKeys.has(mailKey(messages[end - 1]));
+        if (joined) nextCursor = cursor;
+        for (const item of messages.slice(end)) {
+          const key = mailKey(item);
+          if (!joined || retainedKeys.has(key)) remaining.add(key);
+          items.push(item);
         }
-        item.folder ||= folder.id;
-        const key = mailKey(item);
-        if (seen.has(key)) continue;
-        seen.add(key); messages.push(item); rows.push(messageRow(item));
       }
-      byId('messages').append(...rows);
-      cursor = result.nextCursor || null;
+      retainedKeys = remaining;
+      if (more || retainedKeys.size) listExtended = true;
+      reconcileRows(items);
+      messages = items;
+      cursor = nextCursor;
       byId('mail-count').textContent = count.format(messages.length) + (cursor ? '+' : '') + (messages.length === 1 && !cursor ? ' mail' : ' mails');
       listState(messages.length ? '' : query || senderFilter || label || view ? 'Ingen mails matcher dit filter.' : 'Mappen er tom.');
       byId('older').hidden = !cursor;
     } catch (error) {
-      if (!request.signal.aborted && !quietly) listState(message(error), () => loadList(more));
+      if (request.signal.aborted) return;
+      if (more && !rebuildCursor && error.status === 409) return loadList(true, false, true);
+      listState(quietly ? 'Mailoversigten kunne ikke opdateres. ' + message(error)
+        : message(error), () => loadList(more, quietly));
     } finally { if (listRequest === request) listRequest = null; }
   }
   document.addEventListener('veyro:schedule-changed', () => { if (sidebarView === 'scheduled') loadList(); });
@@ -641,6 +696,7 @@
   const menu = byId('mail-menu');
   let menuTarget = null, menuAnchor = null, menuPoint = null, submenu = false;
   let labelTarget, snoozeTarget, listExtended = false;
+  let retainedKeys = new Set();
   function menuTrigger(item) {
     const button = node('button', 'icon-button more-actions');
     button.type = 'button';
@@ -1054,11 +1110,14 @@
     return updateMessage(snoozeTarget, 'snooze', {until: until.toISOString()}, 'Udsat til ' + dateTime.format(until) + '.');
   });
   function refreshInbox() {
-    if (document.hidden || !session || folder?.role !== 'inbox' || sidebarView || listExtended || listRequest || !menu.hidden ||
-        document.querySelector('dialog[open]') || byId('messages').contains(document.activeElement)) return;
-    loadList(false, true);
+    if (document.hidden || !session || !folder || document.querySelector('dialog[open]')) return;
+    if (!folderRequest) loadFolders(true);
+    if (!listRequest && !changing.size && menu.hidden && !['scheduled', 'subscriptions'].includes(sidebarView))
+      loadList(false, true);
   }
   window.addEventListener('focus', refreshInbox);
+  window.addEventListener('online', refreshInbox);
+  document.addEventListener('visibilitychange', refreshInbox);
   window.setInterval(refreshInbox, 60000);
   byId('back').onclick = () => {
     const before = selected;
