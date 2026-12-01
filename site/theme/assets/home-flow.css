@@ -114,6 +114,10 @@ body.template-index {
 .beta-preview.template-index .studio-stage {
   overflow: clip visible;
 }
+.beta-preview.template-index .studio-stage::before {
+  content: none;
+  background-image: none;
+}
 .beta-preview.template-index .studio-art {
   top: calc(10px - var(--header-h));
   height: min(650px, 85svh, 65vw);

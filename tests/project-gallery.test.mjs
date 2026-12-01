@@ -152,9 +152,9 @@ function expectCentered(state, index) {
 
 describe('Native-scroll helix showcase', () => {
   it.each([
-    { width: 390, height: 844, pinHeight: 756, stageHeight: 580 },
-    { width: 842, height: 658, pinHeight: 570, stageHeight: 424 },
-    { width: 1440, height: 900, pinHeight: 812, stageHeight: 668 },
+    { width: 390, height: 844, pinHeight: 756, stageHeight: 580, previousTurnWidth: 175 },
+    { width: 842, height: 658, pinHeight: 570, stageHeight: 424, previousTurnWidth: 356 },
+    { width: 1440, height: 900, pinHeight: 812, stageHeight: 668, previousTurnWidth: 529 },
   ])('keeps every projected beta card corner between the labels and on screen: %j', options => {
     const state = fixture({ ...options, homepage: true, beta: true });
     const { width, height, pinHeight, stageHeight } = options;
@@ -171,9 +171,11 @@ describe('Native-scroll helix showcase', () => {
         viewed.add(plane);
         const prop = key => parseFloat(plane.style.getPropertyValue(key));
         const angle = prop('--rotate-y') * Math.PI / 180;
+        const edges = [];
         for (const dx of [-halfWidth, halfWidth]) {
           const scale = perspective / (perspective - prop('--z') + dx * Math.sin(angle));
           const x = stage.width / 2 + (prop('--x') + dx * Math.cos(angle)) * scale;
+          edges.push(x);
           expect(x).toBeGreaterThan(10);
           expect(x).toBeLessThan(stage.width - 10);
           for (const dy of [-plane.offsetHeight / 2, plane.offsetHeight / 2]) {
@@ -181,6 +183,13 @@ describe('Native-scroll helix showcase', () => {
             expect(y).toBeGreaterThan(Math.max(88, stageTop) + 10);
             expect(y).toBeLessThan(Math.min(height, stageTop + stageHeight) - 10);
           }
+        }
+        // Each project reaches the same representative turn on the way in
+        // or out. Compare its visible width to the previous beta in this fixture.
+        if ([20, 30, 70, 80].includes(tick) && plane.dataset.galleryActive === 'true') {
+          const gain = Math.abs(edges[1] - edges[0]) / options.previousTurnWidth;
+          expect(gain).toBeGreaterThan(1.09);
+          expect(gain).toBeLessThan(1.17);
         }
       }
     }

@@ -319,13 +319,19 @@
       setData(this.root, 'activeDemo', String(active));
       setData(this.root, 'galleryFocusLocked', String(this.focusIndex !== null));
       this.planes.forEach((plane, index) => {
-        const offset = index - position, angle = offset * 96, radians = angle * Math.PI / 180;
+        const offset = index - position;
         const opacity = clamp(1 - Math.abs(offset) / .78);
+        // Bring the preview closer to the center of the stage as it turns
+        // toward the viewer. Keep the deeper orbit as the next card arrives.
+        const frontWeight = this.fitPreview ? opacity : 0;
+        const angle = offset * (96 - 30 * frontWeight * frontWeight);
+        const radians = angle * Math.PI / 180;
+        const radius = this.radius * (1 - .35 * frontWeight);
         const interactive = index === active;
         const sin = Math.sin(radians), cos = Math.cos(radians);
-        const x = mode === '3d' ? sin * this.radius : 0;
+        const x = mode === '3d' ? sin * radius : 0;
         let y = mode === '3d' ? -offset * this.pitch : 0;
-        let z = mode === '3d' ? (cos - 1) * this.radius : 0;
+        let z = mode === '3d' ? (cos - 1) * radius : 0;
         if (this.fitPreview && mode === '3d' && opacity > 0) {
           // Both ends of the rotated card project by perspective / (perspective - depth).
           // Move it back just enough to keep all four corners inside the padded stage.
@@ -335,7 +341,7 @@
           const freeTravel = Math.max(0, halfHeight * (1 - frontDepth / this.perspective) - this.halfCardHeight);
           // On a shallow stage, ease the vertical travel before shrinking the
           // image. Follow the original spiral wherever its full height fits.
-          const spareTravel = halfHeight * .16;
+          const spareTravel = halfHeight * .09;
           if (Math.abs(y) > freeTravel) {
             y = Math.sign(y) * (freeTravel + spareTravel * Math.tanh((Math.abs(y) - freeTravel) / spareTravel));
           }
