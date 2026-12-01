@@ -42,6 +42,31 @@
 .capability-website-details strong { display: block; color: #e5e3df; font-size: .75rem; font-weight: 500; }
 .capability-website-details p { font-size: .6875rem; line-height: 1.8; color: #aaa9a5; margin-top: .4rem; }
 .studio-capabilities__note { margin-top: 1rem; color: #a7a6a2; font-size: .6875rem; line-height: 1.7; max-width: 85ch; }
+
+.beta-preview .capability--website { background: #171817; }
+.holm-study { position: relative; }
+.holm-study__screens {
+  display: grid;
+  grid-template-columns: minmax(0, 3.2fr) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(.65rem, 1.1vw, 1.1rem);
+}
+.holm-study picture, .holm-study img { display: block; width: 100%; height: auto; }
+.holm-study figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-top: .9rem;
+  padding-top: .6rem;
+  border-top: 1px solid #ffffff24;
+  font-size: .75rem;
+}
+.holm-study figcaption a { white-space: nowrap; }
+.holm-study figcaption a::after { content: ''; position: absolute; inset: 0; }
+.holm-study figcaption a:focus-visible { outline: 2px solid #ff9d73; outline-offset: 3px; }
+
 @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
  .has-motion:not(.effects-paused) .capability-browser,.has-motion:not(.effects-paused) .capability-phone { transition: transform .65s cubic-bezier(.2,.7,.2,1); }
  .has-motion:not(.effects-paused) .capability-browser:hover { transform: rotate(-1deg) translateY(-4px); }
@@ -76,4 +101,16 @@
  .capability__footer > span { max-width: 20ch; }
  .capability__figure { margin-top: 1.35rem; }
  .capability-website-details { gap: 1rem; margin-bottom: 1.5rem; }
+}
+@media (max-width:499px) {
+ .holm-study {
+   display: grid;
+   grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+   align-items: end;
+   gap: clamp(.8rem, 3.5vw, 1.25rem);
+ }
+ .holm-study__screens { display: block; }
+ .holm-study .holm-study__desktop { display: none; }
+ .holm-study figcaption { display: block; }
+ .holm-study figcaption a { margin-top: .4rem; }
 }

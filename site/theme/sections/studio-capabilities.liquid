@@ -12,6 +12,24 @@
           <h3>{{ 'public.first_impression' | t }}<br>{{ 'public.to_next_step' | t }}</h3>
           <p>{{ 'public.services_look_contact' | t }}</p>
         </div>
+        {% if beta_preview %}
+        <figure class="capability__figure capability__figure--website holm-study">
+          <div class="holm-study__screens">
+            <picture class="holm-study__desktop">
+              {% render 'demo-sources', shot: 'holm-tomrer', sizes: '(min-width: 1540px) 550px, (min-width: 650px) 37vw, 68vw' %}
+              <img src="/demo/_previews/holm-tomrer-960.jpg" srcset="/demo/_previews/holm-tomrer-960.jpg 960w, /demo/_previews/holm-tomrer-1920.jpg 1920w" sizes="(min-width: 1540px) 550px, (min-width: 650px) 37vw, 68vw" width="960" height="600" loading="lazy" alt="{{ 'public.holm_screenshot_alt' | t | escape }}">
+            </picture>
+            <picture class="holm-study__mobile">
+              {% render 'demo-sources', shot: 'holm-tomrer-phone', sizes: '(max-width: 499px) 55vw, (max-width: 649px) 20vw, (max-width: 1539px) 12vw, 172px' %}
+              <img src="/demo/_previews/holm-tomrer-phone-780.jpg" width="780" height="1688" loading="lazy" alt="{{ 'public.mobile_website_alt' | t | escape }}">
+            </picture>
+          </div>
+          <figcaption>
+            <span>{{ 'public.holm_concept_caption' | t }}</span>
+            <a href="/demo/holm-tomrer/" aria-label="{{ 'public.open_demo' | t | escape }} · Holm Tømrer">{{ 'public.open_demo' | t }} <span aria-hidden="true">↗</span></a>
+          </figcaption>
+        </figure>
+        {% else %}
         <figure class="capability__figure capability__figure--website">
           <div class="capability-devices">
             <a class="capability-browser" href="/demo/holm-tomrer/" aria-label="{{ 'public.open_website_demo' | t | escape }}">
@@ -25,6 +43,7 @@
           </div>
           <figcaption>{{ 'public.holm_concept_caption' | t }} <a href="/demo/holm-tomrer/">{{ 'public.open_website_demo_link' | t }}</a></figcaption>
         </figure>
+        {% endif %}
         <div class="capability-website-details"><div><span aria-hidden="true">▤</span><strong>{{ 'public.room_for_essentials' | t }}</strong><p>{{ 'public.five_pages' | t }}</p></div><div><span aria-hidden="true">↗</span><strong>{{ 'public.easy_contact' | t }}</strong><p>{{ 'public.contact_details_and_form' | t }}</p></div><div><span aria-hidden="true">✎</span><strong>{{ 'public.three_revision_rounds' | t }}</strong><p>{{ 'public.design_feedback' | t }}</p></div><div><span aria-hidden="true">↻</span><strong>{{ 'public.hosting_maintenance' | t }}</strong><p>{{ 'public.maintenance_included' | t }}</p></div></div>
         <div class="capability__footer"><span>{{ 'public.devices' | t }}</span><a class="arrow-link" href="/pages/hjemmeside">{{ 'public.view_website_plan' | t }}</a></div>
       </article>
