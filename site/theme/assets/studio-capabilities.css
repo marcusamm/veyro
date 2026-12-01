@@ -105,7 +105,7 @@
 @media (max-width:499px) {
  .holm-study {
    display: grid;
-   grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+   grid-template-columns: minmax(0, 1.8fr) minmax(min-content, 1fr);
    align-items: end;
    gap: clamp(.8rem, 3.5vw, 1.25rem);
  }
