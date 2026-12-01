@@ -1,22 +1,18 @@
 {%- comment -%} Nummererede trin, fx forløbet fra første henvendelse til en side, der kører. {%- endcomment -%}
-{%- if beta_preview and template.name == 'index' -%}{%- assign beta_steps = true -%}{%- endif -%}
-<section class="section steps"{% if beta_steps %} data-beta-process{% endif %} id="{{ section.settings.anchor | default: section.id | handle }}">
+<section class="section steps" id="{{ section.settings.anchor | default: section.id | handle }}">
   <div class="container">
     <div class="steps__head">
       {% render 'section-head', eyebrow: section.settings.eyebrow, heading: section.settings.heading, text: section.settings.text %}
     </div>
-    {% if beta_steps %}<div class="steps__sequence">{% endif %}
-    {%- if beta_steps -%}<div class="beta-process-track" aria-hidden="true"><i></i></div>{%- endif -%}
     <ol class="steps__list" role="list">
       {%- for block in section.blocks -%}
         <li class="steps__item" {{ block.shopify_attributes }}>
-          <span class="steps__num" aria-hidden="true">{% if beta_steps and forloop.index < 10 %}0{% endif %}{{ forloop.index }}</span>
+          <span class="steps__num" aria-hidden="true">{{ forloop.index }}</span>
           <h3 class="steps__title">{{ block.settings.title | escape }}</h3>
           <div class="steps__text rte">{{ block.settings.text }}</div>
         </li>
       {%- endfor -%}
     </ol>
-    {% if beta_steps %}</div>{% endif %}
     {%- if section.settings.note != blank or section.settings.link_label != blank -%}
       <div class="steps__foot">
         {%- if section.settings.note != blank -%}<div class="rte">{{ section.settings.note }}</div>{%- endif -%}

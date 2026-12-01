@@ -131,7 +131,6 @@ export interface FormState {
   body?: string;
   service?: string;
   webshop_tier?: string;
-  pilot_plan?: string;
 }
 
 /** Data, som de særlige tags ({% sections %}, {% form %}) skal bruge under gengivelsen */

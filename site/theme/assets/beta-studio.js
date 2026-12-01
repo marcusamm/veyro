@@ -1,84 +1,100 @@
-/* One animation clock for wheel input, scroll choreography and pointer response. */
+/* Enhance the public homepage's existing artwork, typography and native controls. */
 (() => {
   const { gsap, ScrollTrigger, Lenis } = window;
-  if (!gsap || !ScrollTrigger || !Lenis || !document.body.classList.contains('has-motion')) return;
+  if (!gsap || !ScrollTrigger || !Lenis) return;
+  const body = document.body;
+  if (!body.matches('.beta-preview.template-index.has-motion')) return;
   gsap.registerPlugin(ScrollTrigger);
-  const media = gsap.matchMedia();
-  const canMove = '(prefers-reduced-motion: no-preference)';
+  const completed = new WeakSet();
+  const heading = document.querySelector('.studio-stage h1');
+  const words = Array.from(heading?.querySelectorAll('.hero-word') || []);
+  // The original script creates the word shells, particle canvas and wordmark.
+  // Change only the text's timing, using the browser's actual wrapped lines.
+  if (words.length) heading.classList.add('beta-line-reveal');
+  let heroPlayed = false;
+  let media;
 
-  media.add(canMove, () => {
-    const header = document.querySelector('[data-header]');
-    const lenis = new Lenis({
-      lerp: 0.08,
-      wheelMultiplier: 0.95,
-      smoothWheel: true,
-      anchors: { offset: -(header?.offsetHeight || 72) - 12 },
-      prevent: (element) => element.matches('select, textarea, [data-mobile-nav], [data-lenis-prevent]'),
-    });
-    window.veyroLenis = lenis;
-    lenis.on('scroll', ScrollTrigger.update);
-    const tick = (seconds) => lenis.raf(seconds * 1000);
-    gsap.ticker.add(tick);
-    gsap.ticker.lagSmoothing(0);
-
-    document.querySelectorAll('.beta-divider').forEach((divider) => {
-      gsap.from(divider, {
-        scaleX: 0, duration: 0.9, ease: 'power3.out',
-        scrollTrigger: { trigger: divider, start: 'top 99%', once: true },
+  function enable() {
+    media = gsap.matchMedia();
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      const lenis = new Lenis({
+        lerp: .085,
+        smoothWheel: true,
+        syncTouch: false,
+        prevent: el => el.matches('.cookie, .mobile-nav, .language-switch__options, select, textarea, input, [contenteditable="true"]'),
+        virtualScroll: () => !document.documentElement.classList.contains('nav-open'),
       });
-    });
-    document.fonts?.ready.then(() => {
-      if (window.veyroLenis === lenis) ScrollTrigger.refresh();
-    });
-    return () => {
-      gsap.ticker.remove(tick);
-      lenis.destroy();
-      delete window.veyroLenis;
-    };
-  });
+      window.veyroLenis = lenis;
+      lenis.on('scroll', ScrollTrigger.update);
+      const tick = seconds => lenis.raf(seconds * 1000);
+      gsap.ticker.add(tick);
+      const menu = document.querySelector('[data-mobile-nav]');
+      const menuObserver = new MutationObserver(() => {
+        if (!menu.hidden) lenis.scrollTo(window.scrollY, { immediate: true, force: true });
+      });
+      if (menu) menuObserver.observe(menu, {attributes: true, attributeFilter: ['hidden']});
 
-  media.add(`${canMove} and (hover: hover) and (pointer: fine)`, () => {
-    const listeners = new AbortController();
-    const options = { signal: listeners.signal };
-    const clampUnit = gsap.utils.clamp(-1, 1);
-    document.querySelectorAll('a.btn--primary').forEach((button) => {
-      let label = button.querySelector(':scope > .beta-button-label');
-      if (!label) {
-        label = document.createElement('span');
-        label.className = 'beta-button-label';
-        label.append(...button.childNodes);
-        button.append(label);
+      const heroTimeline = gsap.timeline({paused: true});
+      function revealHero() {
+        if (heroPlayed || !words.length) return;
+        heroPlayed = true;
+        if (heading.getBoundingClientRect().bottom <= 0) return;
+        const lines = new Map();
+        for (const word of words) {
+          const top = word.parentElement.offsetTop;
+          if (!lines.has(top)) lines.set(top, []);
+          lines.get(top).push(word);
+        }
+        let delay = 0;
+        for (const line of lines.values()) {
+          heroTimeline.from(line, {y: 24, opacity: 0, duration: .8, ease: 'power3.out', clearProps: 'transform,opacity'}, delay);
+          delay += .075;
+        }
+        heroTimeline.play(0);
       }
-      const axes = [button, label].map((element) => {
-        const tween = { duration: 0.4, ease: 'power3.out' };
-        return { x: gsap.quickTo(element, 'x', tween), y: gsap.quickTo(element, 'y', tween) };
-      });
-      let bounds;
-      let spring;
-      button.addEventListener('mouseenter', () => {
-        bounds = button.getBoundingClientRect();
-        spring?.kill();
-      }, options);
-      button.addEventListener('mousemove', (event) => {
-        if (!bounds?.width || !bounds.height) return;
-        const x = clampUnit((event.clientX - bounds.left) / bounds.width * 2 - 1);
-        const y = clampUnit((event.clientY - bounds.top) / bounds.height * 2 - 1);
-        // Keep even the corner displacement inside the six-pixel radius.
-        const norm = Math.max(1, Math.hypot(x, y));
-        axes[0].x(6 * x / norm); axes[0].y(6 * y / norm);
-        axes[1].x(2.5 * x / norm); axes[1].y(2.5 * y / norm);
-      }, options);
-      button.addEventListener('mouseleave', () => {
-        axes.forEach(({ x, y }) => { x.tween.pause(); y.tween.pause(); });
-        spring = gsap.to([button, label], { x: 0, y: 0, duration: 0.65, ease: 'elastic.out(1, 0.45)' });
-      }, options);
+      window.addEventListener('veyro:entrance-reveal', revealHero);
+      if (document.documentElement.dataset.entrance !== 'opening') revealHero();
+
+      // ScrollTrigger owns only each element's first reveal. Gallery geometry,
+      // interactive hit areas and the ongoing homepage scroll effects stay native.
+      const elements = body.querySelectorAll([
+        '.studio-introduction h2', '.project-gallery__intro h2', '.studio-capabilities__head h2',
+        '.booking-flow__copy h2', '.packages__head h2', '.steps__head h2',
+        '.coming__head h2', '.faq__intro h2', '.contact__aside .head__title',
+        '.capability__figure img', '.booking-flow__figure img',
+      ].join(','));
+      for (const element of elements) {
+        if (completed.has(element)) continue;
+        if (element.getBoundingClientRect().top <= window.innerHeight) {
+          completed.add(element);
+          continue;
+        }
+        element.setAttribute('data-beta-reveal', '');
+        gsap.from(element, {
+          y: 18, opacity: 0, duration: .8, ease: 'power3.out', clearProps: 'transform,opacity',
+          scrollTrigger: {trigger: element, start: 'top 97%', once: true},
+          onStart: () => completed.add(element),
+        });
+      }
+      return () => {
+        window.removeEventListener('veyro:entrance-reveal', revealHero);
+        // Tweens created by the original intro event can begin outside the media context.
+        heroTimeline.revert();
+        menuObserver.disconnect();
+        gsap.ticker.remove(tick);
+        lenis.destroy();
+        delete window.veyroLenis;
+      };
     });
-    return () => {
-      listeners.abort();
-      document.querySelectorAll('a.btn--primary, .beta-button-label').forEach((el) => {
-        gsap.killTweensOf(el);
-        el.style.removeProperty('transform');
-      });
-    };
-  });
+  }
+
+  function sync() {
+    if (body.classList.contains('effects-paused') || !body.classList.contains('has-motion')) {
+      if (media) media.revert();
+      media = null;
+    } else if (!media) enable();
+  }
+  // motion.js applies the persisted pause choice and keeps it in sync on BFCache restore.
+  new MutationObserver(sync).observe(body, {attributes: true, attributeFilter: ['class']});
+  sync();
 })();

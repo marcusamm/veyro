@@ -3,9 +3,6 @@
   Visning: "summary" (kort, fx på forsiden) eller "detail" (alt indhold og grænser, fx på prissiden).
   Alle priser vises ekskl. moms. "Mest populær" og lignende fremhævninger bruges ikke.
 {%- endcomment -%}
-{%- if beta_preview and template.name == 'index' -%}
-  {% render 'beta-pricing', section: section %}
-{%- else -%}
 {%- assign terms = section.settings.terms | split: '·' -%}
 <section class="section packages packages--{{ section.settings.layout }}" id="{{ section.settings.anchor | default: section.id | handle }}">
   <div class="container">
@@ -48,8 +45,6 @@
     {%- if section.settings.note != blank -%}<div class="packages__note rte">{{ section.settings.note }}</div>{%- endif -%}
   </div>
 </section>
-
-{%- endif -%}
 
 {% schema %}
 {

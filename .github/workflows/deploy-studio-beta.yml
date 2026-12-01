@@ -48,7 +48,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build:site -- --check
           npm run typecheck
-          npx vitest run tests/site-seo.test.mjs tests/site-currency.test.mjs tests/plan-picker-tiers.test.mjs
+          npx vitest run tests/site-beta.test.mjs tests/site-seo.test.mjs tests/site-currency.test.mjs tests/plan-picker-tiers.test.mjs
 
       - name: Migrate preview D1 and deploy beta Worker
         env:
@@ -90,7 +90,10 @@ jobs:
                   assert.match(response.headers.get('x-robots-tag') ?? '', /noindex,\s*nofollow/i);
                   assert.match(html, /<meta name="robots" content="noindex, nofollow"/, 'Missing beta robots metadata');
                   assert.match(html, /<html[^>]+lang="en"/, 'Homepage language is not English');
-                  assert.ok(html.includes('beta-proof.css?v=' + version), 'Waiting for the deployed theme revision');
+                  assert.ok(html.includes('beta-studio.js?v=' + version), 'Waiting for the deployed theme revision');
+                  for (const original of ['class="studio-stage"', 'class="studio-wordmark"', 'class="section studio-capabilities"', 'data-cookie ']) {
+                    assert.ok(html.includes(original), 'Missing original homepage component: ' + original);
+                  }
                 }),
                 check('/demo/holm-tomrer/', 'text/html', async response => assert.match(await response.text(), /Holm Tømrer/, 'Unexpected demo document')),
                 check('/demo/_previews/holm-tomrer-960.jpg', 'image/jpeg', async response => {

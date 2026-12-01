@@ -19,5 +19,6 @@ for (const [module, filename] of [
 ]) {
   cpSync(join(root, 'node_modules', module, 'dist', filename), join(runtime, filename));
 }
+cpSync(join(root, 'node_modules/lenis/LICENSE'), join(runtime, 'lenis-license.txt'));
 writeFileSync(join(root, 'src/site/theme.generated.ts'), build());
 console.log('Prepared the beta theme, demo sites, and browser assets.');

@@ -10,8 +10,7 @@
   assign services = section.settings.services | newline_to_br | split: '<br />'
   assign submit_default = 'forms.submit' | t
 -%}
-{%- if beta_preview and template.name == 'index' -%}{%- assign beta_contact = true -%}{%- endif -%}
-<section class="section contact"{% if beta_contact %} data-beta-contact{% endif %} id="{{ section.settings.anchor | default: section.id | handle }}">
+<section class="section contact" id="{{ section.settings.anchor | default: section.id | handle }}">
   <div class="container contact__inner">
     <div class="contact__aside">
       {% render 'section-head', eyebrow: section.settings.eyebrow, heading: section.settings.heading, text: section.settings.text, tag: section.settings.heading_tag, heading_size: 'lg' %}
@@ -82,25 +81,11 @@
                     {%- assign option = s | strip -%}
                     {%- if option != blank -%}<option value="{{ option | escape }}" data-key="{{ option | handle }}"{% if form.service == option %} selected{% endif %}>{{ option | content_t | escape }}</option>{%- endif -%}
                   {%- endfor -%}
-                  {%- if beta_contact -%}<option value="Testkunde" data-key="testkunde"{% if form.service == 'Testkunde' %} selected{% endif %}>{{ 'Testkunde' | content_t | escape }}</option>{%- endif -%}
                 </select>
                 {% render 'icon', name: 'arrow-down', size: 18 %}
               </div>
               <p class="field__error" id="{{ fid }}-service-error" hidden></p>
             </div>
-            {%- if beta_contact -%}
-              <div class="field field--full" data-pilot-enquiry hidden>
-                <label for="{{ fid }}-pilot">{{ 'public.interested_solution' | t }}</label>
-                <div class="select">
-                  <select id="{{ fid }}-pilot" name="contact[Pilotpakke]" disabled>
-                    <option value="">{{ 'forms.choose' | t }}</option>
-                    <option value="Drift"{% if form.pilot_plan == 'Drift' %} selected{% endif %}>{{ 'Drift' | content_t | escape }}</option>
-                    <option value="Alt inkl."{% if form.pilot_plan == 'Alt inkl.' %} selected{% endif %}>{{ 'Alt inkl.' | content_t | escape }}</option>
-                  </select>
-                  {% render 'icon', name: 'arrow-down', size: 18 %}
-                </div>
-              </div>
-            {%- endif -%}
             <div class="field field--full" data-webshop-enquiry>
               <label for="{{ fid }}-webshop-tier">{{ 'webshop_tiers.label' | t }}</label>
               <div class="select">

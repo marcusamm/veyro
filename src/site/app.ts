@@ -517,7 +517,7 @@ site.post('/contact', async (c) => {
   if (String(body['website_url'] ?? '').trim()) return success();
 
   const state = (errors: Record<string, string>): Record<string, FormState> => ({
-    [formId]: { 'posted_successfully?': false, errors: formErrors(errors, language), name: fields['name'] ?? '', email: fields['email'] ?? '', body: fields['body'] ?? '', service: fields['Ydelse'] ?? '', webshop_tier: webshopChoice, pilot_plan: fields['Pilotpakke'] },
+    [formId]: { 'posted_successfully?': false, errors: formErrors(errors, language), name: fields['name'] ?? '', email: fields['email'] ?? '', body: fields['body'] ?? '', service: fields['Ydelse'] ?? '', webshop_tier: webshopChoice },
   });
 
   const ip = c.req.header('CF-Connecting-IP') ?? null;

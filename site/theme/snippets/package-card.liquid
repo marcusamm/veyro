@@ -10,6 +10,13 @@
   assign key = s.handle | default: s.title | handle
   assign card_id = 'pakke-' | append: key | append: id_suffix
   assign card_price = s.price
+  assign choice_value = key
+  if beta_preview and request.locale.iso_code == 'en'
+    assign choice_value = s.title
+    if s.status == 'coming'
+      assign price_gap = ' '
+    endif
+  endif
   if key == 'webshop' and s.status == 'available'
     assign has_webshop_tiers = true
     assign initial_tier = webshop_tiers | first
@@ -25,9 +32,9 @@
   {%- if s.text != blank -%}<p class="pc__desc">{{ s.text | escape }}</p>{%- endif -%}
   {%- if selectable -%}{% render 'plan-art', key: key %}{%- endif -%}
   <div class="pc__price">
-    {%- if has_webshop_tiers -%}<span class="pc__price-label" data-plan-from>{{ 'webshop_tiers.from' | t }}</span>{%- elsif s.price_label != blank -%}<span class="pc__price-label">{{ s.price_label | escape }}</span>{%- endif -%}
+    {%- if has_webshop_tiers -%}<span class="pc__price-label" data-plan-from>{{ 'webshop_tiers.from' | t }}</span>{%- elsif s.price_label != blank -%}<span class="pc__price-label">{{ s.price_label | escape }}</span>{{ price_gap }}{%- endif -%}
     <span class="pc__amount"><strong data-plan-amount>{{ card_price | escape }}</strong>{%- if s.interval != blank -%}<span class="pc__interval">{{ s.interval | escape }}</span>{%- endif -%}</span>
-    {%- if s.vat != blank -%}<span class="pc__vat">{{ s.vat | escape }}</span>{%- endif -%}
+    {%- if s.vat != blank -%}{{ price_gap }}<span class="pc__vat">{{ s.vat | escape }}</span>{%- endif -%}
   </div>
   </div>
   <div class="pc__content">
@@ -70,7 +77,7 @@
   </div>
   {%- if selectable and s.status == 'available' -%}
     <label class="pc__select" for="{{ card_id }}-choice" data-plan-label hidden>
-      <input id="{{ card_id }}-choice" type="radio" name="plan-{{ group | handle }}" value="{{ key }}" data-plan-radio aria-label="{{ 'public.choose_named_plan' | t: title: s.title | escape }}"{% if selected %} checked{% endif %}>
+      <input id="{{ card_id }}-choice" type="radio" name="plan-{{ group | handle }}" value="{{ choice_value | escape }}"{% if choice_value != key %} data-plan-key="{{ key | escape }}"{% endif %} data-plan-radio aria-label="{{ 'public.choose_named_plan' | t: title: s.title | escape }}"{% if selected %} checked{% endif %}>
       <span class="pc__select-text"><span class="pc__select-off">{{ 'public.choose_plan' | t }}</span><span class="pc__select-on">{{ 'public.selected' | t }}</span></span>
       <span class="pc__switch" aria-hidden="true"></span>
     </label>

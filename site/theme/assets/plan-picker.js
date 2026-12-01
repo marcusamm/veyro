@@ -38,6 +38,7 @@
         if (from) from.hidden = true;
       }
     };
+    let priceFeedback;
     const select = (radio, announce = false) => {
       const card = radio.closest('[data-plan-card]');
       if (!card || !cards.includes(card)) return;
@@ -50,9 +51,10 @@
       if (capacity) { capacity.textContent = card.dataset.planCapacity || ''; capacity.hidden = !capacity.textContent; }
       if (imports) { imports.textContent = card.dataset.planImport || ''; imports.hidden = !imports.textContent; }
       link.setAttribute('href', card.dataset.planLink);
-      summary.dataset.plan = radio.value;
-      if (picker.dataset.betaPricing !== undefined) {
-        picker.dispatchEvent(new CustomEvent('veyro:plan-change', { detail: { card, announce } }));
+      summary.dataset.plan = radio.dataset.planKey || radio.value;
+      if (announce && document.body?.matches('.beta-preview.has-motion:not(.effects-paused)') && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+        priceFeedback?.cancel();
+        priceFeedback = total.animate([{ opacity: .78 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
       }
       if (announce && status) status.textContent = [(strings.planSelected || '').replace('{title}', card.dataset.planTitle).replace('{price}', card.dataset.planPrice), card.dataset.planCapacity].filter(Boolean).join(' ');
     };

@@ -154,7 +154,9 @@
       if (this.depth) this.demos.forEach((_, index) => {
         const mark = document.createElement('span');
         mark.className = 'project-gallery__depth-mark';
-        mark.textContent = String(index + 1).padStart(2, '0');
+        const label = String(index + 1).padStart(2, '0');
+        if (document.body.matches('.beta-preview.template-index.has-motion')) mark.dataset.depthLabel = label;
+        else mark.textContent = label;
         mark.style.setProperty('--depth-index', String(index));
         this.depth.append(mark); this.depthMarks.push(mark);
       });

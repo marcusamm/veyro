@@ -1,32 +1,4 @@
 {
-  "proof": {
-    "preview": "Interaktive demoer",
-    "viewport": "Skærmstørrelse",
-    "desktop": "Computer",
-    "mobile": "Mobil",
-    "demo": "Åbn demo",
-    "full_website": "Åbn hjemmesidedemoen fra Holm Tømrer",
-    "full_booking": "Åbn bookingdemoen fra Salon Nord",
-    "full_shop": "Åbn webshopdemoen fra Lerværk",
-    "treatment": "Behandling",
-    "choose_treatment": "Vælg en behandling",
-    "cut": "Klip og styling — 45 min.",
-    "style": "Vask og styling — 30 min.",
-    "times": "Ledige tider",
-    "confirm": "Bekræft tid",
-    "confirmed": "Bekræftelse sendt til kunde og salon",
-    "reset": "Prøv igen",
-    "mug": "Stentøjskrus",
-    "glaze": "Glasur",
-    "olive": "Nordisk oliven",
-    "cream": "Kalkhvid",
-    "terracotta": "Rå terrakotta",
-    "fewer": "Færre krus",
-    "more": "Flere krus",
-    "total": "Kurv i alt",
-    "photo": "Stentøjskrus med den valgte glasur",
-    "fictional": "Fiktive studiodemoer. Bookinger og indkøbskurve bliver her i demoen."
-  },
   "general": {
     "skip_to_content": "Gå til indhold",
     "home": "Forside",
@@ -219,7 +191,6 @@
     "request_placeholder": "Fx hvornår du gerne vil i gang, eller hvad din hjemmeside skal kunne."
   },
   "public": {
-    "pilot_open": "Under udvikling · Åbent for testkunder",
     "agency_intro": "Veyro · Digitalt bureau i Slagelse",
     "agency_services": "Vi bygger hjemmesider, booking og webshops til mindre virksomheder i Danmark. Design, hosting og vedligeholdelse samlet hos én kontakt.",
     "our_solutions": "Vores løsninger",

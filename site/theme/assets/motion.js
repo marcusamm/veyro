@@ -401,7 +401,11 @@
     });
 
     // Buttons spring gently towards the pointer; the hit area does not move.
-    document.querySelectorAll('.studio-action .btn, .site-header__cta').forEach(el => {
+    const betaHome = body.matches('.beta-preview.template-index');
+    const demoLabel = hero?.querySelector('.studio-action .btn--primary')?.textContent.trim();
+    const buttonSelector = betaHome ? 'a.btn--primary' : '.studio-action .btn, .site-header__cta';
+    document.querySelectorAll(buttonSelector).forEach(el => {
+      if (betaHome && (!demoLabel || el.textContent.trim() !== demoLabel)) return;
       el.classList.add('magnetic-button');
       const label = document.createElement('span');
       label.className = 'magnetic-button__label';
@@ -410,8 +414,11 @@
       el.addEventListener('pointermove', event => {
         if (!enabled() || !finePointer.matches) return;
         const r = el.getBoundingClientRect();
-        el.style.setProperty('--magnet-x', `${(event.clientX - r.left - r.width / 2) * .12}px`);
-        el.style.setProperty('--magnet-y', `${(event.clientY - r.top - r.height / 2) * .2}px`);
+        const x = (event.clientX - r.left - r.width / 2) * .12;
+        const y = (event.clientY - r.top - r.height / 2) * .2;
+        const scale = betaHome ? Math.max(1, Math.hypot(x, y) / 3.5) : 1;
+        el.style.setProperty('--magnet-x', `${x / scale}px`);
+        el.style.setProperty('--magnet-y', `${y / scale}px`);
       }, { passive: true });
       el.addEventListener('pointerleave', () => { el.style.setProperty('--magnet-x', '0px'); el.style.setProperty('--magnet-y', '0px'); });
     });
