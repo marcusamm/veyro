@@ -23,7 +23,8 @@ const folders = ['inbox', 'sent', 'drafts', 'archive', 'junk', 'trash'].map(role
 const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2' };
 
 async function mailbox(t, options = {}, extraMails = [], canManageRecovery, canManageOrganizations = false) {
-  const context = await browser.newContext(options);
+  const {fixtureClock, ...contextOptions} = options;
+  const context = await browser.newContext(contextOptions);
   t.after(() => context.close());
   const writes = [], lists = [], errors = [];
   const fixtures = structuredClone([mail, ...extraMails]).map(item => ({folder:'inbox', ...item}));
@@ -72,7 +73,8 @@ async function mailbox(t, options = {}, extraMails = [], canManageRecovery, canM
         json = {labels:[...catalog], hidden:[], pending:[]};
       } else json = path === '/api/send' ? {sent:true} : {ok:true};
     } else if (path === '/api/session') json = {email: 'you@example.test', csrfToken: csrf, canManageRecovery, canManageOrganizations, canManageLabels:true};
-    else if (path === '/api/folders') json = {folders};
+    else if (path === '/api/folders') json = {folders:folders.map(folder => ({...folder,
+      unread:fixtures.filter(item => item.folder === folder.id && item.unread).length}))};
     else if (path === '/api/labels') json = {labels:[...catalog], hidden:[], pending:[]};
     else if (path === '/api/scheduled' || path === '/api/subscriptions') json = {items:[],next:null};
     else if (path === '/api/messages') {
@@ -82,8 +84,10 @@ async function mailbox(t, options = {}, extraMails = [], canManageRecovery, canM
       if (view === 'starred' || view === 'important') matched = matched.filter(item => item[view]);
       else if (view !== 'all' && view !== 'labels') matched = matched.filter(item => item.folder === url.searchParams.get('folder'));
       if (label) matched = matched.filter(item => item.labels.includes(label));
-      json = {messages: matched.map(({text, html, security, attachments, ...summary}) => summary),
-        nextCursor: null, availableLabels: [...catalog]};
+      const after = url.searchParams.get('cursor');
+      const offset = after ? matched.findIndex(item => JSON.stringify([item.folder,item.id]) === after) + 1 : 0;
+      json = {messages: matched.slice(offset, offset + 30).map(({text, html, security, attachments, ...summary}) => summary),
+        nextCursor: offset + 30 < matched.length ? JSON.stringify([matched[offset + 29].folder, matched[offset + 29].id]) : null, availableLabels: [...catalog]};
     } else if (path.startsWith('/api/messages/')) {
       const fixture = fixtures.find(item => item.id === path.split('/')[3] && item.folder === url.searchParams.get('folder'));
       assert.ok(fixture, 'Mail detail must use the original folder');
@@ -93,11 +97,97 @@ async function mailbox(t, options = {}, extraMails = [], canManageRecovery, canM
     return route.fulfill({json});
   });
   const page = await context.newPage();
+  if (fixtureClock) await page.clock.install();
   await page.goto(origin);
   await page.locator('.message-row').first().waitFor();
   t.after(() => assert.deepEqual(errors, []));
-  return {page, writes, lists};
+  return {page, writes, lists, fixtures};
 }
+
+test('mail received after Back appears on the timer without replacing the focused row', async t => {
+  const {page, fixtures} = await mailbox(t, {fixtureClock:true,viewport:{width:375,height:700},isMobile:true,hasTouch:true});
+  const original = page.locator('.message-row[data-id="1.1"]');
+  await original.click();
+  await page.locator('#paper h2').waitFor();
+  await page.locator('#back').click();
+  assert.ok(await original.evaluate(el => el === document.activeElement));
+  await original.evaluate(el => { window.focusedBeforeSync = el; });
+  fixtures.unshift({...fixtures[0], id:'1.2', subject:'Ny ankomst', unread:true});
+  await page.clock.fastForward(60000);
+  await page.getByText('Ny ankomst', {exact:true}).waitFor();
+  assert.ok(await original.evaluate(el => el === document.activeElement && el === window.focusedBeforeSync));
+  await page.locator('#folders [data-id="inbox"][aria-label="Indbakke, 1 ulæste"]').waitFor({state:'attached'});
+  assert.equal(await page.locator('.message-row').count(), 2);
+});
+
+test('All mail refresh preserves loaded pages and resumes after new arrivals without gaps or duplicates', async t => {
+  const extra = Array.from({length:64}, (_, i) => ({...mail, id:'1.' + (i + 2), subject:'Besked ' + (i + 2)}));
+  const {page, fixtures, lists} = await mailbox(t, {}, extra);
+  await page.locator('#folders [data-id="view:all"]').click();
+  const rows = page.locator('.message-row');
+  await page.locator('#older').click();
+  const oldest = page.locator('.message-row[data-id="1.60"]');
+  await oldest.waitFor();
+  await oldest.focus();
+  fixtures.unshift({...fixtures[0], id:'1.66', subject:'Ny i alle mails'});
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.getByText('Ny i alle mails', {exact:true}).waitFor();
+  assert.equal(await rows.count(), 61);
+  assert.ok(await oldest.evaluate(el => el === document.activeElement));
+  const previous = lists.length;
+  await page.locator('#older').click();
+  await page.locator('.message-row[data-id="1.65"]').waitFor();
+  assert.equal(lists.length - previous, 1, 'a connected head keeps the already loaded tail cursor');
+  assert.deepEqual(await rows.evaluateAll(items => items.map(el => el.dataset.id)), fixtures.map(item => item.id));
+  assert.ok(await page.locator('#older').isHidden());
+});
+
+test('a failed refresh keeps visible mail and offers retry; an open composer pauses automatic requests', async t => {
+  const {page, fixtures} = await mailbox(t, {fixtureClock:true});
+  await page.route('**/api/messages?*', route => route.fulfill({status:503, json:{error:'Prøv igen.'}}), {times:1});
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.locator('#retry-list').waitFor();
+  assert.match(await page.locator('#list-state').textContent(), /Mailoversigten kunne ikke opdateres/);
+  assert.equal(await page.locator('.message-row').count(), 1);
+  fixtures.unshift({...fixtures[0], id:'1.2', subject:'Efter genforbindelse'});
+  await page.locator('#retry-list').click();
+  await page.getByText('Efter genforbindelse', {exact:true}).waitFor();
+  assert.ok(await page.locator('#retry-list').isHidden());
+  await page.locator('#compose').click();
+  await page.locator('#body').fill('Min kladde');
+  const requests = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await page.clock.fastForward(60000);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  assert.deepEqual(requests.filter(path => ['/api/messages', '/api/folders'].includes(path)), []);
+  assert.equal(await page.locator('#body').inputValue(), 'Min kladde');
+});
+
+test('a full new first page retains older rows while missing pages are fetched in order', async t => {
+  const extra = Array.from({length:64}, (_, i) => ({...mail, id:'1.' + (i + 2)}));
+  const {page, fixtures} = await mailbox(t, {}, extra);
+  await page.locator('#older').click();
+  await page.locator('.message-row[data-id="1.60"]').waitFor();
+  fixtures.unshift(...Array.from({length:35}, (_, i) => ({...fixtures[0], id:'2.' + (i + 1)})));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('.message-row[data-id="2.1"]').waitFor();
+  assert.equal(await page.locator('.message-row').count(), 90);
+  await page.locator('#older').click();
+  await page.locator('.message-row[data-id="1.65"]').waitFor();
+  assert.deepEqual(await page.locator('.message-row').evaluateAll(items => items.map(el => el.dataset.id)), fixtures.map(item => item.id));
+});
+
+test('an expired All mail cursor rebuilds the range and reaches the next older page', async t => {
+  const extra = Array.from({length:94}, (_, i) => ({...mail, id:'1.' + (i + 2)}));
+  const {page, fixtures} = await mailbox(t, {}, extra);
+  await page.locator('#folders [data-id="view:all"]').click();
+  await page.locator('#older').click();
+  await page.locator('.message-row[data-id="1.60"]').waitFor();
+  await page.route('**/api/messages?*cursor=*', route => route.fulfill({status:409, json:{error:'Visningen er ændret.'}}), {times:1});
+  await page.locator('#older').click();
+  await page.locator('.message-row[data-id="1.90"]').waitFor();
+  assert.deepEqual(await page.locator('.message-row').evaluateAll(items => items.map(el => el.dataset.id)), fixtures.slice(0,90).map(item => item.id));
+});
 
 test('opens mail links safely with formatted text, the real destination and no fetched mail resources', async t => {
   const sample = {

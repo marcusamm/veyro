@@ -22,6 +22,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-24.04
+    env:
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,14 +55,26 @@ jobs:
             tar -xzf "$archive" caddy
             CADDY_BIN="$testdir/caddy" python "$GITHUB_WORKSPACE/webmail/origin/test_body_limits.py"
           done
-      - run: |
-          npx playwright install --with-deps chromium webkit
-          node --test webmail/context-menu.browser.mjs webmail/rich-layout.browser.mjs webmail/administration.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs
-      - name: Kontrollér desktopkontoernes brugerflade
+      - name: Hent det fastlåste Playwright-image
+        timeout-minutes: 10
+        run: docker pull "$PLAYWRIGHT_IMAGE"
+      - name: Test webmail i Chromium og WebKit
+        timeout-minutes: 10
         run: |
-          npm ci --prefix webmail/desktop --ignore-scripts --no-audit --no-fund
-          node webmail/desktop/fixtures/mail-client.browser.cjs
-          node webmail/desktop/fixtures/shell.browser.cjs
+          docker run --rm --init --ipc=host --pull=never \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/repo,readonly" --workdir /repo \
+            "$PLAYWRIGHT_IMAGE" node --test webmail/context-menu.browser.mjs webmail/rich-layout.browser.mjs \
+              webmail/administration.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs
+      - run: npm ci --prefix webmail/desktop --ignore-scripts --no-audit --no-fund
+      - name: Kontrollér desktopkontoernes brugerflade
+        timeout-minutes: 10
+        run: |
+          docker run --rm --init --ipc=host --pull=never \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/repo,readonly" --workdir /repo \
+            "$PLAYWRIGHT_IMAGE" bash -ec '
+              node webmail/desktop/fixtures/mail-client.browser.cjs
+              node webmail/desktop/fixtures/shell.browser.cjs
+            '
       - name: Udgiv webmail
         if: github.event_name != 'pull_request'
         run: npx wrangler deploy --config webmail/wrangler.toml
