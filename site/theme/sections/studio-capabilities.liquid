@@ -1,3 +1,6 @@
+{%- if beta_preview -%}
+  {% render 'beta-proof', proof_id: section.id %}
+{%- else -%}
 {%- comment -%}Actual screenshots of the current fictional demos. Each preview opens its demo; screenshots contain no live controls.{%- endcomment -%}
 <section class="section studio-capabilities" id="mere-end-en-forside" aria-labelledby="CapabilitiesTitle">
   <div class="container">
@@ -66,6 +69,7 @@
     <p class="studio-capabilities__note">{{ 'public.demo_screenshots_note' | t }}</p>
   </div>
 </section>
+{%- endif -%}
 {% schema %}
 {
   "name": "Bureau: konkrete muligheder",

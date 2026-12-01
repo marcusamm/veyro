@@ -1,0 +1,34 @@
+name = "veyro-studio-beta"
+main = "src/site/beta.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "beta.veyro.dk", custom_domain = true }]
+
+[build]
+command = "npm run build:beta"
+watch_dir = ["site", "public/demo"]
+
+[dev]
+ip = "127.0.0.1"
+port = 8796
+host = "localhost:8796"
+upstream_protocol = "http"
+
+[assets]
+directory = "./dist/beta/public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"
+
+[vars]
+BETA_PREVIEW = "1"
+SITE_URL = "https://veyro.dk"
+APP_URL = "https://kunde.veyro.dk"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "veyro-kundepanel-preview"
+database_id = "5795b22b-c07b-4d1f-af9d-a7f8b857e005"
+migrations_dir = "migrations"

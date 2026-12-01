@@ -8,7 +8,7 @@
   assign footer_contact_label = 'footer.contact' | t
   assign current_year = 'now' | date: '%Y'
 -%}
-<footer class="site-footer">
+<footer class="site-footer"{% if beta_preview and template.name == 'index' %} data-beta-footer{% endif %}>
   <div class="container">
     <div class="footer-invitation">
       <p>{{ 'public.small_agency' | t }}<br><em>{{ 'public.dedicated_contact' | t }}</em></p>

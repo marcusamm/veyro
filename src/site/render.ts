@@ -16,6 +16,7 @@ export interface CartLine {
 export interface RenderRequest {
   type: PageType;
   language?: SiteLanguage;
+  betaPreview?: boolean;
   /** Stien uden forespørgsel, fx /pages/kontakt */
   path: string;
   /** Værten, siden vises på (fx veyro.dk eller ny.veyro.dk) */
@@ -191,6 +192,12 @@ export function renderSitePage(site: SiteData, req: RenderRequest): string {
   const settingsDefs = themeSettingsSchema().flatMap((g) => g.settings ?? []);
   const settings = resolveSettings(site, settingsDefs, site.settings, { pages, linklists: lists, language });
 
+  if (req.betaPreview) {
+    // The preview serves local assets and direct review links without optional trackers.
+    settings.cookie_banner_enabled = false;
+    settings.trustpilot_business_unit_id = '';
+  }
+
   const tplName = templateFor(req);
   const tpl: TemplateData | undefined = site.templates[tplName] ?? site.templates[req.type === 'page' ? 'page' : '404'];
   const title =
@@ -222,6 +229,7 @@ export function renderSitePage(site: SiteData, req: RenderRequest): string {
 
   const globals: Record<string, unknown> = {
     __hooks: hooks,
+    beta_preview: !!req.betaPreview,
     settings,
     company_postal_address: businessPostalAddress(settings.company_address),
     page_is_service: req.type === 'page' && ['hjemmeside', 'hosting', 'booking', 'webshop', 'website-optimering', 'custom-losninger'].includes(req.page?.handle ?? ''),
@@ -269,7 +277,9 @@ export function renderSitePage(site: SiteData, req: RenderRequest): string {
     const section = { id, type: data.type, settings: resolveSettings(site, schema.settings, data.settings, { pages, linklists: lists, language }), blocks };
     const html = engine().renderSync(parsedFile(`sections/${data.type}.liquid`), { section }, { globals }) as string;
     const tag = schema.tag || 'section';
-    return `<${tag} id="shopify-section-${id}" class="shopify-section ${schema.class ?? ''}">${html}</${tag}>`;
+    const divider = req.betaPreview && req.type === 'index' && tpl?.sections[id] && data.type !== 'home-hero'
+      ? '<span class="beta-divider" aria-hidden="true"></span>' : '';
+    return `<${tag} id="shopify-section-${id}" class="shopify-section ${schema.class ?? ''}">${divider}${html}</${tag}>`;
   }
 
   let main = '';

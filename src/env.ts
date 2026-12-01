@@ -19,6 +19,8 @@ export interface Env {
 
   /** Domæner, hvor salgshjemmesiden vises (kommasepareret), fx "veyro.dk,www.veyro.dk,ny.veyro.dk" */
   SITE_HOSTS?: string;
+  /** Enable the isolated studio preview on its dedicated Worker. */
+  BETA_PREVIEW?: string;
   /** Hjemmesidens kanoniske adresse (til søgemaskiner og delingslinks) */
   SITE_URL?: string;
 

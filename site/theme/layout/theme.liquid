@@ -1,10 +1,17 @@
+{%- liquid
+  assign beta_home = false
+  if beta_preview and request.page_type == 'index'
+    assign beta_home = true
+  endif
+-%}
 <!doctype html>
 <html class="no-js" lang="{{ request.locale.iso_code }}">
   <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="{{ settings.color_bg }}">
+    <meta name="theme-color" content="{% if beta_home %}#f7f5ef{% else %}{{ settings.color_bg }}{% endif %}">
+    {% if beta_preview %}<meta name="robots" content="noindex, nofollow">{% endif %}
     <link rel="canonical" href="{{ canonical_url }}">
     {%- unless request.page_type == '404' -%}
       {%- for language in site_languages -%}
@@ -71,7 +78,7 @@
     {{ 'studio-capabilities.css' | asset_url | stylesheet_tag }}
     {{ 'studio-depth.css' | asset_url | stylesheet_tag }}
     {{ 'brand.css' | asset_url | stylesheet_tag }}
-    {%- if request.page_type == 'index' -%}
+    {%- if request.page_type == 'index' and beta_home == false -%}
       {{ 'home-flow.css' | asset_url | stylesheet_tag }}
       <script src="{{ 'home-flow.js' | asset_url }}" defer="defer"></script>
     {%- endif -%}
@@ -79,7 +86,7 @@
       {{ 'not-found.css' | asset_url | stylesheet_tag }}
       <script src="{{ 'not-found.js' | asset_url }}" defer="defer"></script>
     {%- endif -%}
-    {%- if request.page_type == 'index' and settings.animations -%}
+    {%- if request.page_type == 'index' and settings.animations and beta_home == false -%}
       {{ 'entrance.css' | asset_url | stylesheet_tag }}
       {% render 'entrance-bootstrap' %}
     {%- endif -%}
@@ -87,22 +94,38 @@
     <script>document.documentElement.className = document.documentElement.className.replace('no-js', 'js');</script>
     <script src="{{ 'language-switch.js' | asset_url }}" defer="defer"></script>
     <script src="{{ 'theme.js' | asset_url }}" defer="defer"></script>
-    <script src="{{ 'analytics.js' | asset_url }}" defer="defer"></script>
+    {% unless beta_preview %}<script src="{{ 'analytics.js' | asset_url }}" defer="defer"></script>{% endunless %}
     {%- if request.host == 'veyro.dk' -%}
       {%- unless template.name == '404' or template.name == 'cart' -%}
         <script src="{{ 'tiktok.js' | asset_url }}" defer="defer"></script>
       {%- endunless -%}
     {%- endif -%}
-    <script src="{{ 'motion.js' | asset_url }}" defer="defer"></script>
+    {% unless beta_home %}<script src="{{ 'motion.js' | asset_url }}" defer="defer"></script>{% endunless %}
     <script src="{{ 'plan-picker.js' | asset_url }}" defer="defer"></script>
-    <script src="{{ 'project-gallery.js' | asset_url }}" defer="defer"></script>
-    <script src="{{ 'interaction-audio.js' | asset_url }}" defer="defer"></script>
+    {% unless beta_home %}<script src="{{ 'project-gallery.js' | asset_url }}" defer="defer"></script>{% endunless %}
+    {% unless beta_home %}<script src="{{ 'interaction-audio.js' | asset_url }}" defer="defer"></script>{% endunless %}
+    {%- if beta_preview -%}
+      {{ 'beta-studio.css' | asset_url | stylesheet_tag }}
+    {%- endif -%}
+    {%- if beta_home -%}
+      {{ 'beta-showcase.css' | asset_url | stylesheet_tag }}
+      {{ 'beta-proof.css' | asset_url | stylesheet_tag }}
+      {{ 'beta-details.css' | asset_url | stylesheet_tag }}
+      <link rel="stylesheet" href="/studio-runtime/lenis.css">
+      <script src="/studio-runtime/gsap.min.js" defer></script>
+      <script src="/studio-runtime/ScrollTrigger.min.js" defer></script>
+      <script src="/studio-runtime/lenis.min.js" defer></script>
+      <script src="{{ 'beta-studio.js' | asset_url }}" defer></script>
+      <script src="{{ 'beta-showcase.js' | asset_url }}" defer></script>
+      <script src="{{ 'beta-proof.js' | asset_url }}" defer></script>
+      <script src="{{ 'beta-details.js' | asset_url }}" defer></script>
+    {%- endif -%}
 
     {{ content_for_header }}
   </head>
 
-  <body class="template-{{ template.name | handle }}{% if template.suffix %} template-{{ template.name | handle }}--{{ template.suffix | handle }}{% endif %}{% if settings.animations %} has-motion{% endif %}">
-    {%- if request.page_type == 'index' and settings.animations -%}{% render 'entrance' %}{%- endif -%}
+  <body class="{% if beta_preview %}beta-preview {% endif %}template-{{ template.name | handle }}{% if template.suffix %} template-{{ template.name | handle }}--{{ template.suffix | handle }}{% endif %}{% if settings.animations %} has-motion{% endif %}">
+    {%- if request.page_type == 'index' and settings.animations and beta_home == false -%}{% render 'entrance' %}{%- endif -%}
     <a class="skip-link" href="#MainContent">{{ 'general.skip_to_content' | t }}</a>
 
     {% sections 'header-group' %}

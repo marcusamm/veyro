@@ -51,6 +51,9 @@
       if (imports) { imports.textContent = card.dataset.planImport || ''; imports.hidden = !imports.textContent; }
       link.setAttribute('href', card.dataset.planLink);
       summary.dataset.plan = radio.value;
+      if (picker.dataset.betaPricing !== undefined) {
+        picker.dispatchEvent(new CustomEvent('veyro:plan-change', { detail: { card, announce } }));
+      }
       if (announce && status) status.textContent = [(strings.planSelected || '').replace('{title}', card.dataset.planTitle).replace('{price}', card.dataset.planPrice), card.dataset.planCapacity].filter(Boolean).join(' ');
     };
     cards.forEach(card => {

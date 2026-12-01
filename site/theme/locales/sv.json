@@ -1,4 +1,32 @@
 {
+  "proof": {
+    "preview": "Interaktiva demoer",
+    "viewport": "Skärmstorlek",
+    "desktop": "Dator",
+    "mobile": "Mobil",
+    "demo": "Öppna demo",
+    "full_website": "Öppna hemsidedemon från Holm Tømrer",
+    "full_booking": "Öppna bokningsdemon från Salon Nord",
+    "full_shop": "Öppna webbutiksdemon från Lerværk",
+    "treatment": "Behandling",
+    "choose_treatment": "Välj en behandling",
+    "cut": "Klippning och styling — 45 min",
+    "style": "Tvätt och styling — 30 min",
+    "times": "Lediga tider",
+    "confirm": "Bekräfta tiden",
+    "confirmed": "Bekräftelse skickad till kund och salong",
+    "reset": "Prova igen",
+    "mug": "Stengodsmugg",
+    "glaze": "Glasyr",
+    "olive": "Nordisk oliv",
+    "cream": "Kalkvit",
+    "terracotta": "Rå terrakotta",
+    "fewer": "Färre muggar",
+    "more": "Fler muggar",
+    "total": "Summa i varukorgen",
+    "photo": "Stengodsmugg med vald glasyr",
+    "fictional": "Fiktiva studiodemoer. Bokningar och varukorgar stannar i demon."
+  },
   "general": {
     "skip_to_content": "Hoppa till innehåll",
     "home": "Startsida",
@@ -33,6 +61,7 @@
     "copyright": "© {{ year }} {{ name }}. Alla rättigheter förbehållna."
   },
   "forms": {
+    "leave_blank": "Lämna det här fältet tomt",
     "required": "obligatoriskt",
     "required_legend": "Fält markerade med * är obligatoriska.",
     "optional": "valfritt",
@@ -190,6 +219,7 @@
     "request_placeholder": "Till exempel när du vill komma igång eller vad din hemsida ska kunna göra."
   },
   "public": {
+    "pilot_open": "Under utveckling · Öppet för pilotkunder",
     "agency_intro": "Veyro · Digital byrå i Slagelse",
     "agency_services": "Vi bygger hemsidor, bokningslösningar och webbshoppar för mindre företag i Sverige och Danmark. Design, webbhotell och underhåll hos en kontakt.",
     "our_solutions": "Våra lösningar",

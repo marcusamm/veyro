@@ -1,0 +1,129 @@
+<section class="section studio-proof" id="mere-end-en-forside" aria-labelledby="{{ proof_id }}-title" data-studio-proof>
+  <div class="container">
+    <header class="proof-intro">
+      <div>
+        <p class="proof-kicker">{{ 'proof.preview' | t }}</p>
+        <h2 id="{{ proof_id }}-title">{{ 'public.more_than' | t }}<br>{{ 'public.good_looking_homepage' | t }}</h2>
+      </div>
+      <p>{{ 'public.customer_next_step' | t }}</p>
+    </header>
+
+    <div class="proof-grid">
+      <article class="proof-card proof-web" data-viewport="desktop">
+        <div class="proof-web__copy">
+          <div class="proof-id"><span>{{ 'public.website' | t }}</span><span>Holm Tømrer</span></div>
+          <div class="proof-web__headline">
+            <h3>{{ 'public.first_impression' | t }}<br>{{ 'public.to_next_step' | t }}</h3>
+            <p>{{ 'public.services_look_contact' | t }}</p>
+          </div>
+          <a class="proof-link" href="/demo/holm-tomrer/" aria-label="{{ 'proof.full_website' | t | escape }}">{{ 'proof.demo' | t }} <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="proof-board">
+          <fieldset class="proof-view-switch" data-proof-control hidden>
+            <legend class="visually-hidden">{{ 'proof.viewport' | t }}</legend>
+            {% assign viewports = 'desktop,mobile' | split: ',' %}
+            {% for viewport in viewports %}
+              <label>
+                <input class="visually-hidden" type="radio" name="{{ proof_id }}-viewport" value="{{ viewport }}" data-proof-view{% if forloop.first %} checked{% endif %}>
+                <span>{{ 'proof.' | append: viewport | t }}</span>
+              </label>
+            {% endfor %}
+          </fieldset>
+          <div class="proof-device-holder">
+            <div class="proof-device">
+              <div class="proof-device__chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+              <picture class="proof-device__desktop">
+                {% render 'demo-sources', shot: 'holm-tomrer', sizes: '(min-width: 760px) 42vw, 82vw' %}
+                <img src="/demo/_previews/holm-tomrer-960.jpg" width="960" height="600" alt="{{ 'public.holm_screenshot_alt' | t | escape }}" loading="lazy" decoding="async">
+              </picture>
+              <picture class="proof-device__mobile" aria-hidden="true">
+                {% render 'demo-sources', shot: 'holm-tomrer-phone', sizes: '180px' %}
+                <img src="/demo/_previews/holm-tomrer-phone-780.jpg" width="780" height="1688" alt="{{ 'public.mobile_website_alt' | t | escape }}" loading="lazy" decoding="async">
+              </picture>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="proof-card proof-booking">
+        <div class="proof-id"><span>{{ 'public.booking' | t }}</span><span>Salon Nord</span></div>
+        <h3>{{ 'public.available_appointment' | t }}<br>{{ 'public.one_less_call' | t }}</h3>
+        <div class="proof-booking__sheet">
+          <img class="proof-booking__portrait" src="/demo/salon-nord/assets/img/hair-copper.webp" loading="lazy" decoding="async" width="400" height="500" alt="">
+          <div class="proof-booking__controls" data-proof-control hidden>
+            <label class="proof-field">
+              <span>{{ 'proof.treatment' | t }}</span>
+              <select data-proof-treatment>
+                <option value="">{{ 'proof.choose_treatment' | t }}</option>
+                <option value="cut">{{ 'proof.cut' | t }}</option>
+                <option value="style">{{ 'proof.style' | t }}</option>
+              </select>
+            </label>
+            <fieldset class="proof-times" data-proof-times disabled>
+              <legend>{{ 'proof.times' | t }}</legend>
+              {% assign times = '10:30,13:00,15:15' | split: ',' %}
+              {% for time in times %}
+                <label>
+                  <input class="visually-hidden" type="radio" name="{{ proof_id }}-time" value="{{ time }}" data-proof-time>
+                  <span>{{ time }}</span>
+                </label>
+              {% endfor %}
+            </fieldset>
+            <button type="button" class="proof-confirm" data-proof-confirm disabled>
+              <span data-proof-confirm-label>{{ 'proof.confirm' | t }}</span>
+              <span data-proof-reset-label hidden>{{ 'proof.reset' | t }}</span>
+            </button>
+            <p class="proof-result" role="status" aria-atomic="true" data-proof-result data-label="{{ 'proof.confirmed' | t | escape }}"></p>
+          </div>
+          <noscript><p class="proof-fallback">{{ 'public.booking_confirmation' | t }}</p></noscript>
+        </div>
+        <a class="proof-link" href="/demo/salon-nord/book?behandling=dameklip" aria-label="{{ 'proof.full_booking' | t | escape }}">{{ 'proof.demo' | t }} <span aria-hidden="true">↗</span></a>
+      </article>
+
+      <article class="proof-card proof-shop" data-glaze="olive">
+        <div class="proof-id"><span>{{ 'public.online_shop' | t }}</span><span>Lerværk</span></div>
+        <h3>{{ 'public.from_your_shelf' | t }}<br>{{ 'public.to_their_basket' | t }}</h3>
+        <div class="proof-shop__sheet">
+          <div class="proof-product" role="img" aria-label="{{ 'proof.photo' | t | escape }}">
+            <div class="proof-product__photo">
+              <img src="/demo/lervaerk/assets/img/foto-krus-skovgron-400.webp" srcset="/demo/lervaerk/assets/img/foto-krus-skovgron-400.webp 400w, /demo/lervaerk/assets/img/foto-krus-skovgron-800.webp 800w" sizes="(min-width: 760px) 14vw, 30vw" width="400" height="500" loading="lazy" decoding="async" alt="">
+              <svg class="proof-product__tint" viewBox="0 0 380 475" aria-hidden="true" focusable="false">
+                <path fill-rule="evenodd" d="M137 267 Q143 263 170 263 L254 261 Q277 260 278 264 L275 282 Q280 285 288 282 C313 270 331 307 318 338 Q305 370 267 383 Q263 397 247 408 Q210 415 174 407 Q155 397 151 374 Q147 354 145 315 Q143 281 137 267 Z M273 312 Q277 294 293 294 C308 294 315 320 301 340 Q288 360 270 359 Q269 340 273 312 Z"></path>
+              </svg>
+            </div>
+          </div>
+          <div class="proof-shop__controls">
+            <p class="proof-product-name">{{ 'proof.mug' | t }}</p>
+            <fieldset class="proof-swatches" data-proof-control hidden>
+              <legend>{{ 'proof.glaze' | t }} · <span data-proof-glaze-name>{{ 'proof.olive' | t }}</span></legend>
+              {% assign glazes = 'olive,cream,terracotta' | split: ',' %}
+              {% for glaze in glazes %}
+                {% assign glaze_name = 'proof.' | append: glaze | t %}
+                <label class="proof-swatch--{{ glaze }}" title="{{ glaze_name | escape }}">
+                  <input class="visually-hidden" type="radio" name="{{ proof_id }}-glaze" value="{{ glaze }}" data-proof-glaze aria-label="{{ glaze_name | escape }}"{% if forloop.first %} checked{% endif %}>
+                  <span aria-hidden="true"></span>
+                </label>
+              {% endfor %}
+            </fieldset>
+            <div class="proof-quantity" role="group" aria-label="{{ 'products.quantity' | t | escape }}" data-proof-control hidden>
+              <button type="button" data-proof-less aria-label="{{ 'proof.fewer' | t | escape }}" disabled>−</button>
+              <span data-proof-quantity>1</span>
+              <button type="button" data-proof-more aria-label="{{ 'proof.more' | t | escape }}">+</button>
+            </div>
+            <div class="proof-total" role="status" aria-atomic="true">
+              <span>{{ 'proof.total' | t }}</span>
+              {%- for qty in (1..8) -%}
+                {% assign dkk = qty | times: 245 %}
+                <strong data-proof-total="{{ qty }}"{% unless forloop.first %} hidden{% endunless %}>
+                  {{ dkk | times: 100 | money_without_trailing_zeros }}{% if request.locale.iso_code != 'da' %} <small>DKK {{ dkk }}</small>{% endif %}
+                </strong>
+              {%- endfor -%}
+            </div>
+          </div>
+        </div>
+        <a class="proof-link" href="/demo/lervaerk/produkter/krus" aria-label="{{ 'proof.full_shop' | t | escape }}">{{ 'proof.demo' | t }} <span aria-hidden="true">↗</span></a>
+      </article>
+    </div>
+    <p class="proof-note">{{ 'proof.fictional' | t }}</p>
+  </div>
+</section>

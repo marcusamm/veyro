@@ -2,6 +2,9 @@
   Kompakt afsnit om kommende løsninger. Mærkatet "På vej" styres af "Mærkat" og pakkernes status
   og må kun fjernes efter udtrykkelig godkendelse fra Veyro.
 {%- endcomment -%}
+{%- if beta_preview and template.name == 'index' -%}
+  {% render 'beta-roadmap', section: section %}
+{%- else -%}
 <section class="section coming" id="{{ section.settings.anchor | default: section.id | handle }}">
   <div class="container">
   <div class="coming__inner coming__box">
@@ -25,6 +28,8 @@
   </div>
   </div>
 </section>
+
+{%- endif -%}
 
 {% schema %}
 {

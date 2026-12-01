@@ -1,5 +1,8 @@
-<section class="home-hero">
+<section class="{% if beta_preview and request.page_type == 'index' %}beta-home-hero{% else %}home-hero{% endif %}">
   <div class="container">
+    {%- if beta_preview and request.page_type == 'index' -%}
+      {% render 'beta-hero', section: section %}
+    {%- else -%}
     <div class="studio-stage">
       <div class="studio-art" aria-hidden="true">
         <canvas class="studio-particles" data-particle-scene></canvas>
@@ -21,6 +24,7 @@
       <div class="studio-wordmark" aria-hidden="true">VEYRO</div>
       <a class="studio-scroll" href="#studio-introduction"><span>{{ 'public.scroll_more' | t }}</span><span aria-hidden="true">↓</span></a>
     </div>
+    {%- endif -%}
     <div class="studio-introduction" id="studio-introduction">
       <div class="studio-introduction__identity"><p class="studio-label">{{ 'public.your_business' | t }}<br>{{ 'public.our_craft' | t }}</p>{% render 'brand-mark' %}<span>{{ 'public.small_agency' | t }}<br>{{ 'public.dedicated_contact' | t }}</span></div>
       <div><h2>{{ 'public.do_what_you_do_best' | t }}<br><span>{{ 'public.we_handle_the_website' | t }}</span></h2><div class="rte">{{ section.settings.text }}</div></div>

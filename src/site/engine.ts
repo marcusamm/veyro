@@ -131,6 +131,7 @@ export interface FormState {
   body?: string;
   service?: string;
   webshop_tier?: string;
+  pilot_plan?: string;
 }
 
 /** Data, som de særlige tags ({% sections %}, {% form %}) skal bruge under gengivelsen */
@@ -258,7 +259,7 @@ function createEngine(): Liquid {
         emitter.write(
           `<input type="hidden" name="form_id" value="${escAttr(id)}"><input type="hidden" name="return_to" value="${escAttr(hooks.path)}">` +
             // Honningkrukke mod spam-robotter: skjult felt, som mennesker ikke udfylder
-            `<div class="visually-hidden" aria-hidden="true"><label>Lad dette felt være tomt<input type="text" name="website_url" tabindex="-1" autocomplete="off"></label></div>`,
+            `<div class="visually-hidden" aria-hidden="true"><label>${escAttr(translate('forms.leave_blank', {}, hooks.language))}<input type="text" name="website_url" tabindex="-1" autocomplete="off"></label></div>`,
         );
       }
       yield this.liquid.renderer.renderTemplates(tpls, ctx, emitter);

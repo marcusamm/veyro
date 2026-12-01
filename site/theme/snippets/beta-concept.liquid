@@ -1,0 +1,87 @@
+{%- liquid
+  case concept
+    when 'holm-tomrer'
+      assign index = '01'
+      assign name = 'Holm Tømrer'
+      assign kind = 'public.website' | t
+      assign description = 'public.craft_demo_description' | t
+      assign photo = 'terrace.webp'
+      assign preview = 'holm-tomrer'
+      assign image_alt = 'public.holm_image' | t
+      assign open = 'public.open_holm_concept' | t
+    when 'salon-nord'
+      assign index = '02'
+      assign name = 'Salon Nord'
+      assign kind = 'public.booking' | t
+      assign description = 'public.booking_demo_description' | t
+      assign photo = 'hair-copper.webp'
+      assign preview = 'salon-nord-booking'
+      assign image_alt = 'public.salon_image' | t
+      assign open = 'public.open_salon_concept' | t
+    when 'lervaerk'
+      assign index = '03'
+      assign name = 'Lerværk'
+      assign kind = 'public.online_shop' | t
+      assign description = 'public.shop_demo_description' | t
+      assign photo = 'foto-hero-bord-800.webp'
+      assign preview = 'lervaerk-produkt'
+      assign image_alt = 'public.shop_image' | t
+      assign open = 'public.open_shop_concept' | t
+  endcase
+  assign url = '/demo/' | append: concept | append: '/'
+  assign open_label = 'public.gallery_open' | t
+-%}
+{%- case part -%}
+{%- when 'hero-tab' -%}
+  <a id="HeroTab-{{ concept }}" data-beta-tab="{{ concept }}" href="{{ url }}">{{ kind | escape }}</a>
+{%- when 'gallery-tab' -%}
+  <a id="GalleryTab-{{ concept }}" data-beta-tab="{{ concept }}" href="{{ url }}">
+    <span class="beta-contents__number">{{ index }}</span><span class="beta-contents__name">{{ name }}</span><span class="beta-contents__arrow" aria-hidden="true">↗</span>
+  </a>
+{%- when 'hero-panel' -%}
+  <div id="HeroPanel-{{ concept }}" class="beta-atlas__project" data-beta-panel="{{ concept }}">
+    <a class="beta-atlas__link" href="{{ url }}" aria-label="{{ open | escape }}" data-demo-cursor="{{ open_label | escape }} ↗">
+      <img class="beta-atlas__photo" src="{{ url }}assets/img/{{ photo }}" alt="" {% if index == '01' %}fetchpriority="high"{% else %}loading="lazy"{% endif %} decoding="async">
+      <span class="beta-atlas__lettering" aria-hidden="true">
+        <span>{{ kind | escape }}</span><strong>{{ name }}</strong>
+      </span>
+      <span class="beta-atlas__screen" aria-hidden="true">
+        <span class="beta-atlas__chrome"><i></i><i></i><i></i></span>
+        <picture>{% render 'demo-sources', shot: preview, sizes: '(max-width: 640px) 42vw, 37vw' %}
+          <img src="/demo/_previews/{{ preview }}-960.jpg" width="960" height="600" alt="" {% unless index == '01' %}loading="lazy"{% endunless %} decoding="async">
+        </picture>
+      </span>
+      <span class="beta-atlas__open" aria-hidden="true">{{ open_label | escape }} <span>↗</span></span>
+    </a>
+  </div>
+{%- when 'gallery-panel' -%}
+  <div id="GalleryPanel-{{ concept }}" class="beta-gallery__panel" data-beta-panel="{{ concept }}">
+    <a class="beta-gallery__plate" href="{{ url }}" aria-label="{{ open | escape }}" data-demo-cursor="{{ open_label | escape }} ↗">
+      <picture class="beta-gallery__desktop">
+        {% render 'demo-sources', shot: concept, sizes: '(min-width: 1000px) 48vw, 82vw' %}
+        <img src="/demo/_previews/{{ concept }}-960.jpg" srcset="/demo/_previews/{{ concept }}-960.jpg 960w, /demo/_previews/{{ concept }}-1920.jpg 1920w" sizes="(min-width: 1000px) 48vw, 82vw" width="960" height="600" alt="{{ image_alt | escape }}" loading="lazy" decoding="async">
+      </picture>
+      {% if concept == 'holm-tomrer' %}
+        <picture class="beta-gallery__phone">
+          {% render 'demo-sources', shot: 'holm-tomrer-phone', sizes: '(max-width: 640px) 17vw, 9vw' %}
+          <img src="/demo/_previews/holm-tomrer-phone-780.jpg" width="780" height="1688" alt="{{ 'public.mobile_website_alt' | t | escape }}" loading="lazy" decoding="async">
+        </picture>
+      {% elsif concept == 'salon-nord' %}
+        <span class="beta-gallery__sample" data-slot-badges>
+          <span>{{ 'public.available' | t }}</span>
+          <span data-slot="10:30">10:30</span><span data-slot="13:00">13:00</span><span data-slot="15:15">15:15</span>
+        </span>
+      {% else %}
+        <span class="beta-gallery__sample">
+          <span>{{ 'public.variants' | t }}</span>
+          <span class="beta-glazes" aria-hidden="true"><i></i><i></i><i></i></span>
+        </span>
+      {% endif %}
+    </a>
+    <div class="beta-gallery__caption">
+      <div><h3>{{ name }}</h3><span>{{ kind | escape }}</span></div>
+      <p>{{ description | escape }}</p>
+      <a href="{{ url }}">{{ open_label | escape }} <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+{%- endcase -%}

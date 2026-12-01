@@ -26,7 +26,8 @@
     if ('IntersectionObserver' in window) {
       const marker = document.createElement('div');
       marker.setAttribute('aria-hidden', 'true');
-      marker.style.cssText = 'position:absolute;top:8px;left:0;width:1px;height:1px;pointer-events:none;';
+      marker.style.cssText = 'position:absolute;left:0;width:1px;height:1px;pointer-events:none;';
+      marker.style.top = document.body.classList.contains('beta-preview') ? '32px' : '8px';
       document.body.prepend(marker);
       new IntersectionObserver(([e]) => header.classList.toggle('is-scrolled', !e.isIntersecting)).observe(marker);
     }

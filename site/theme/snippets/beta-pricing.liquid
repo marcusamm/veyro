@@ -1,0 +1,69 @@
+{%- assign first_block = section.blocks | first -%}
+{%- assign initial = first_block.settings -%}
+<section class="section beta-pricing" id="{{ section.settings.anchor | default: section.id | handle }}">
+  <div class="container">
+    {% render 'section-head', eyebrow: section.settings.eyebrow, heading: section.settings.heading, text: section.settings.text %}
+    <div class="beta-picker" data-plan-picker data-beta-pricing>
+      <fieldset class="beta-plans">
+        <legend class="visually-hidden">{{ 'public.choose_plan' | t }}</legend>
+        <div class="beta-plans__stack">
+          <div class="beta-selection" data-plan-highlight aria-hidden="true" hidden></div>
+          {%- for block in section.blocks -%}
+            {%- assign plan = block.settings -%}
+            {%- assign key = plan.handle | default: plan.title | handle -%}
+            {%- assign card_id = 'pakke-' | append: key | append: section.settings.id_suffix -%}
+            {%- assign amount = plan.price -%}
+            {%- if key == 'webshop' -%}{%- assign initial_tier = webshop_tiers | first -%}{%- assign amount = initial_tier.price -%}{%- endif -%}
+            <article id="{{ card_id }}" class="beta-plan{% if forloop.first %} is-selected{% endif %}" data-plan-card data-plan-title="{{ plan.title | escape }}" data-plan-price="{{ amount | escape }}" data-plan-link="{{ plan.button_link | escape }}"{% if key == 'webshop' %} data-plan-webshop{% endif %}>
+              <div class="beta-plan__heading">
+                <label class="beta-plan__choice" data-plan-label for="{{ card_id }}-choice" hidden>
+                  <input id="{{ card_id }}-choice" type="radio" name="plan-{{ section.id | handle }}" value="{{ key }}" data-plan-radio aria-label="{{ 'public.choose_named_plan' | t: title: plan.title | escape }}"{% if forloop.first %} checked{% endif %}>
+                  <span aria-hidden="true"></span>
+                </label>
+                <h3>{{ plan.title | escape }}</h3>
+                <p class="beta-plan__amount"><strong data-plan-amount>{{ amount | escape }}</strong><span>{{ plan.interval | escape }}</span></p>
+              </div>
+              <p class="pc__desc">{{ plan.text | escape }}</p>
+              {%- if key == 'webshop' -%}
+                <div class="beta-tiers" data-webshop-picker hidden>
+                  <label for="{{ card_id }}-tier">{{ 'webshop_tiers.choose' | t }}</label>
+                  <select id="{{ card_id }}-tier" data-webshop-tier>
+                    {%- for tier in webshop_tiers -%}<option value="{{ tier.id }}" data-price="{{ tier.price | escape }}" data-capacity="{{ 'webshop_tiers.capacity' | t: capacity: tier.capacity | escape }}" data-import="{{ 'webshop_tiers.import_capacity' | t: capacity: tier.import_capacity | escape }}">{{ 'webshop_tiers.option_label' | t: capacity: tier.capacity, price: tier.price | escape }}</option>{%- endfor -%}
+                  </select>
+                  <span data-webshop-import hidden></span>
+                </div>
+                <noscript>{% render 'webshop-tier-table', compact: true %}</noscript>
+              {%- endif -%}
+              <template data-plan-deliverables>{%- assign features = plan.features | newline_to_br | split: '<br />' -%}{%- for entry in features -%}{%- assign line = entry | strip -%}{%- if line != blank -%}<li>{{ line | escape }}</li>{%- endif -%}{%- endfor -%}</template>
+              <div class="beta-plan__links" data-plan-actions><a class="beta-plan__fallback" href="{{ plan.button_link }}">{{ plan.button_label | escape }}</a>{%- if plan.details_label != blank -%}<a href="{{ plan.details_link }}">{{ plan.details_label | escape }}</a>{%- endif -%}</div>
+            </article>
+          {%- endfor -%}
+        </div>
+      </fieldset>
+      <aside class="beta-receipt" data-plan-summary aria-label="{{ 'public.selected_solution_overview' | t | escape }}">
+        <p class="beta-receipt__label">{{ 'public.your_summary' | t }}</p>
+        <h3 data-summary-title>{{ initial.title | escape }}</h3>
+        <p class="visually-hidden" data-summary-description>{{ initial.text | escape }}</p>
+        <span data-summary-price hidden>{{ initial.price | escape }}</span>
+        <div class="beta-receipt__terms">
+          <dl><div><dt>{{ 'public.setup' | t }}</dt><dd>{{ 'public.free' | t }}</dd></div><div><dt>{{ 'public.first_month' | t }}</dt><dd>{{ 'public.free' | t }}</dd></div><div><dt>{{ 'public.minimum_term' | t }}</dt><dd>{{ 'public.none' | t }}</dd></div></dl>
+        </div>
+        <div class="beta-receipt__total">
+          <span>{{ 'public.monthly_afterwards' | t }}</span>
+          <p><strong data-summary-total>{{ initial.price | escape }}</strong><strong data-beta-odometer aria-hidden="true" hidden></strong><small>{{ initial.interval | escape }}</small></p>
+          <small>{{ initial.vat | escape }}</small>
+        </div>
+        <a class="btn btn--primary beta-receipt__cta" data-summary-link href="{{ initial.button_link }}">{{ initial.button_label | escape }}</a>
+        <p class="beta-receipt__note">{{ 'public.no_obligation' | t }}</p>
+        <div class="beta-receipt__scope">
+          <h4>{{ 'public.included' | t }}</h4>
+          <ul data-summary-deliverables role="list">{%- assign initial_features = initial.features | newline_to_br | split: '<br />' -%}{%- for entry in initial_features -%}{%- assign line = entry | strip -%}{%- if line != blank -%}<li>{{ line | escape }}</li>{%- endif -%}{%- endfor -%}</ul>
+          <p data-summary-capacity hidden></p><p data-summary-import hidden></p>
+        </div>
+        <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-summary-status></p>
+      </aside>
+    </div>
+    {% render 'currency-note' %}
+    {%- if section.settings.note != blank -%}<div class="beta-pricing__note rte">{{ section.settings.note }}</div>{%- endif -%}
+  </div>
+</section>

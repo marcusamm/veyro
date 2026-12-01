@@ -1,0 +1,19 @@
+<section class="section beta-roadmap" id="{{ section.settings.anchor | default: section.id | handle }}" data-beta-roadmap>
+  <div class="container">
+    {% render 'section-head', heading: section.settings.heading, text: section.settings.text %}
+    <div class="beta-roadmap__grid">
+      {%- for block in section.blocks -%}
+        {%- assign plan = block.settings -%}
+        <article class="beta-roadmap__plan" id="pakke-{{ plan.handle }}{{ section.settings.id_suffix }}">
+          <span class="beta-roadmap__badge">{{ 'public.pilot_open' | t }}</span>
+          <h3>{{ plan.title | escape }}</h3>
+          <p class="beta-roadmap__description">{{ plan.text | escape }}</p>
+          <p class="beta-roadmap__price"><small>{{ plan.price_label | escape }}</small><strong>{{ plan.price | escape }}</strong><span>{{ plan.interval | escape }}</span><small>{{ plan.vat | escape }}</small></p>
+          <div class="beta-roadmap__links"><a class="btn btn--secondary" data-pilot-choice="{{ plan.handle | escape }}" href="{{ plan.button_link }}">{{ plan.button_label | escape }}</a><a href="{{ plan.details_link }}">{{ plan.details_label | escape }}</a></div>
+        </article>
+      {%- endfor -%}
+    </div>
+    {%- if section.settings.note != blank -%}<div class="beta-roadmap__note rte">{{ section.settings.note }}</div>{%- endif -%}
+    {%- if section.settings.secondary_label != blank -%}<a href="{{ section.settings.secondary_link }}">{{ section.settings.secondary_label | escape }}</a>{%- endif -%}
+  </div>
+</section>

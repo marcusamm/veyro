@@ -1,4 +1,32 @@
 {
+  "proof": {
+    "preview": "Interactive previews",
+    "viewport": "Preview size",
+    "desktop": "Desktop",
+    "mobile": "Mobile",
+    "demo": "Open demo",
+    "full_website": "Open the Holm Tømrer website demo",
+    "full_booking": "Open the Salon Nord booking demo",
+    "full_shop": "Open the Lerværk shop demo",
+    "treatment": "Treatment",
+    "choose_treatment": "Choose a treatment",
+    "cut": "Cut & Style — 45 min",
+    "style": "Wash & Style — 30 min",
+    "times": "Available times",
+    "confirm": "Confirm slot",
+    "confirmed": "Confirmation sent to customer & salon",
+    "reset": "Try again",
+    "mug": "Stoneware mug",
+    "glaze": "Glaze",
+    "olive": "Nordic Olive",
+    "cream": "Chalk Cream",
+    "terracotta": "Raw Terracotta",
+    "fewer": "Decrease quantity",
+    "more": "Increase quantity",
+    "total": "Basket total",
+    "photo": "Stoneware mug in the selected glaze",
+    "fictional": "Fictional studio demos. Bookings and baskets stay in this preview."
+  },
   "general": {
     "skip_to_content": "Skip to content",
     "home": "Home",
@@ -33,6 +61,7 @@
     "copyright": "© {{ year }} {{ name }}. All rights reserved."
   },
   "forms": {
+    "leave_blank": "Leave this field blank",
     "required": "required",
     "required_legend": "Fields marked with * are required.",
     "optional": "optional",
@@ -190,6 +219,7 @@
     "request_placeholder": "For example, when you would like to get started or what your website needs to do."
   },
   "public": {
+    "pilot_open": "In development · Pilot open",
     "agency_intro": "Veyro · Digital studio in Slagelse",
     "agency_services": "We build websites, booking solutions and online shops for small businesses in Denmark. Design, hosting and maintenance with one point of contact.",
     "our_solutions": "Our solutions",

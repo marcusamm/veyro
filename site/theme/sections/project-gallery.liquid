@@ -5,6 +5,9 @@
   assign gallery_id = section.settings.anchor | default: 'et-udtryk-der-er-jeres' | handle
 -%}
 {%- comment -%}Native document scrolling drives the helix. Without JS every demo remains a normal link.{%- endcomment -%}
+{%- if beta_preview and request.page_type == 'index' -%}
+  {% render 'beta-gallery', section: section, gallery_id: gallery_id, fallback_heading: fallback_heading, fallback_eyebrow: fallback_eyebrow, fallback_text: fallback_text %}
+{%- else -%}
 <section class="project-gallery" id="{{ gallery_id }}" data-project-gallery aria-labelledby="GalleryHeading-{{ section.id }}">
   <div class="project-gallery__intro">
     <p class="project-gallery__eyebrow"><span aria-hidden="true"></span>{{ section.settings.eyebrow | default: fallback_eyebrow | escape }}</p>
@@ -54,6 +57,7 @@
     <a href="/pages/eksempler">{{ 'public.all_examples' | t }} <span aria-hidden="true">↗</span></a>
   </div>
 </section>
+{%- endif -%}
 {% schema %}
 {
   "name": "Hjemmesidedemoer med scroll",

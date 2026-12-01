@@ -42,6 +42,7 @@ function canonicalOrigin(env: Env): string {
   return (env.SITE_URL || 'https://veyro.dk').replace(/\/+$/, '');
 }
 function isCanonicalHost(c: Context<SiteEnv>): boolean {
+  if (c.env.BETA_PREVIEW === '1') return false;
   const host = new URL(c.req.url).host;
   return host === new URL(canonicalOrigin(c.env)).host || host === new URL(SWEDISH_ORIGIN).host;
 }
@@ -53,7 +54,7 @@ site.use('*', async (c, next) => {
   c.set('siteLanguage', requestLanguage(url.pathname, url.hostname));
   // www.veyro.dk → veyro.dk, og http → https på de rigtige adresser (ikke ved lokal udvikling)
   const www = url.hostname.startsWith('www.') && siteHosts(c.env).includes(url.hostname.slice(4));
-  const insecure = url.protocol === 'http:' && url.hostname !== 'localhost' && canonicalOrigin(c.env).startsWith('https:');
+  const insecure = url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && canonicalOrigin(c.env).startsWith('https:');
   if (www || insecure) {
     if (www) url.hostname = url.hostname.slice(4);
     url.protocol = 'https:';
@@ -390,10 +391,11 @@ const memCache = new Map<string, string>();
 
 async function pageHtml(c: Context<SiteEnv>, data: SiteData, path: string, r: Resolved, forms: Record<string, FormState> | null, language: SiteLanguage): Promise<string> {
   const host = new URL(c.req.url).host;
-  const req: RenderRequest = { ...r, language, path, host, canonicalOrigin: canonicalOrigin(c.env), cart: r.type === 'cart' ? readCart(c) : [], forms: forms ?? {} };
+  const betaPreview = c.env.BETA_PREVIEW === '1';
+  const req: RenderRequest = { ...r, betaPreview, language, path, host, canonicalOrigin: canonicalOrigin(c.env), cart: r.type === 'cart' ? readCart(c) : [], forms: forms ?? {} };
   const cacheable = !forms && r.type !== 'cart' && r.type !== '404';
   if (!cacheable) return renderSitePage(data, req);
-  const key = `${data.version}|${host}|${language}|${path}`;
+  const key = `${betaPreview ? 'beta|' : ''}${data.version}|${host}|${language}|${path}`;
   const mem = memCache.get(key);
   if (mem) return mem;
   const row = await c.env.DB.prepare('SELECT html FROM site_cache WHERE key = ?').bind(key).first<{ html: string }>();
@@ -515,7 +517,7 @@ site.post('/contact', async (c) => {
   if (String(body['website_url'] ?? '').trim()) return success();
 
   const state = (errors: Record<string, string>): Record<string, FormState> => ({
-    [formId]: { 'posted_successfully?': false, errors: formErrors(errors, language), name: fields['name'] ?? '', email: fields['email'] ?? '', body: fields['body'] ?? '', service: fields['Ydelse'] ?? '', webshop_tier: webshopChoice },
+    [formId]: { 'posted_successfully?': false, errors: formErrors(errors, language), name: fields['name'] ?? '', email: fields['email'] ?? '', body: fields['body'] ?? '', service: fields['Ydelse'] ?? '', webshop_tier: webshopChoice, pilot_plan: fields['Pilotpakke'] },
   });
 
   const ip = c.req.header('CF-Connecting-IP') ?? null;

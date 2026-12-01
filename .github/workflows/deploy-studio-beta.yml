@@ -1,0 +1,116 @@
+name: Deploy Veyro studio beta
+
+on:
+  push:
+    branches: [codex/beta-veyro-studio]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-veyro-studio-beta
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check preview Worker, domain and database
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+
+          def config(path):
+              return tomllib.loads(Path(path).read_text())
+
+          beta = config("wrangler.beta.toml")
+          preview = config("wrangler.preview-migrations.toml")["d1_databases"][0]
+          assert beta["name"] == "veyro-studio-beta"
+          assert beta["main"] == "src/site/beta.ts"
+          assert beta["routes"] == [{"pattern": "beta.veyro.dk", "custom_domain": True}]
+          assert beta["vars"]["BETA_PREVIEW"] == "1"
+          database, = beta["d1_databases"]
+          assert database["binding"] == "DB"
+          assert database["database_name"] == preview["database_name"] == "veyro-kundepanel-preview"
+          assert database["database_id"] == preview["database_id"]
+          PY
+
+      - name: Install and validate theme
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:site -- --check
+          npm run typecheck
+          npx vitest run tests/site-seo.test.mjs tests/site-currency.test.mjs tests/plan-picker-tiers.test.mjs
+
+      - name: Migrate preview D1 and deploy beta Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler d1 migrations apply veyro-kundepanel-preview --remote --config wrangler.beta.toml
+          npx wrangler deploy --config wrangler.beta.toml
+
+      - name: Verify published homepage, demo and assets
+        env:
+          BETA_ORIGIN: https://beta.veyro.dk
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { setTimeout as sleep } from 'node:timers/promises';
+
+          const deadline = Date.now() + 180_000;
+          const generated = readFileSync('src/site/theme.generated.ts', 'utf8');
+          const version = generated.match(/export const THEME_VERSION = "([0-9a-f]+)"/)[1];
+
+          async function check(path, type, verify) {
+            const remaining = Math.max(1, deadline - Date.now());
+            const response = await fetch(new URL(path, process.env.BETA_ORIGIN), {
+              redirect: 'manual', signal: AbortSignal.timeout(Math.min(8000, remaining)),
+            });
+            assert.equal(response.status, 200, path + ' returned HTTP ' + response.status);
+            assert.ok(response.headers.get('content-type')?.startsWith(type), path + ' has an unexpected content type');
+            await verify(response);
+          }
+
+          let verified = false;
+          while (Date.now() < deadline) {
+            try {
+              await Promise.all([
+                check('/en/', 'text/html', async response => {
+                  const html = await response.text();
+                  assert.match(response.headers.get('x-robots-tag') ?? '', /noindex,\s*nofollow/i);
+                  assert.match(html, /<meta name="robots" content="noindex, nofollow"/, 'Missing beta robots metadata');
+                  assert.match(html, /<html[^>]+lang="en"/, 'Homepage language is not English');
+                  assert.ok(html.includes('beta-proof.css?v=' + version), 'Waiting for the deployed theme revision');
+                }),
+                check('/demo/holm-tomrer/', 'text/html', async response => assert.match(await response.text(), /Holm Tømrer/, 'Unexpected demo document')),
+                check('/demo/_previews/holm-tomrer-960.jpg', 'image/jpeg', async response => {
+                  const jpeg = new Uint8Array(await response.arrayBuffer());
+                  assert.deepEqual([...jpeg.slice(0, 3)], [255, 216, 255]);
+                }),
+                check('/assets/favicon.svg', 'image/svg+xml', async response => assert.match(await response.text(), /<svg\b/, 'Invalid favicon')),
+              ]);
+              verified = true;
+              break;
+            } catch (error) {
+              console.log('Waiting for beta.veyro.dk:', error.message);
+              await sleep(Math.max(0, Math.min(7_000, deadline - Date.now())));
+            }
+          }
+          if (!verified) {
+            console.error('::error::The deployed beta did not pass its public HTTP checks within three minutes.');
+            process.exitCode = 1;
+          } else {
+            console.log('Verified beta.veyro.dk, noindex, the Holm demo, its preview image and the favicon.');
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, 'Verified [beta.veyro.dk](https://beta.veyro.dk/en/) and its public demo assets.\n');
+          }
+          JS
