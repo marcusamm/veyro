@@ -32,6 +32,7 @@
       this.pin = root.querySelector('[data-gallery-pin]');
       this.stage = root.querySelector('[data-gallery-stage]');
       if (!this.pin || !this.stage) return;
+      this.fitPreview = document.body.classList.contains('beta-preview');
       this.title = root.querySelector('[data-gallery-title]');
       this.category = root.querySelector('[data-gallery-category]');
       this.description = root.querySelector('[data-gallery-description]');
@@ -216,6 +217,14 @@
       this.radius = stage.width * .35; this.pitch = stage.height * .56;
       this.root.style.setProperty('--gallery-card-width', `${cardWidth.toFixed(2)}px`);
       this.root.style.setProperty('--gallery-radius', `${this.radius.toFixed(2)}px`);
+      if (this.fitPreview) {
+        this.stageOffset = stage.top - pin.top;
+        this.stageHeight = stage.height;
+        this.halfStageWidth = stage.width / 2;
+        this.perspective = parseFloat(getComputedStyle(this.stage).perspective);
+        this.halfCardWidth = cardWidth / 2;
+        this.halfCardHeight = Math.max(...this.planes.map(plane => plane.offsetHeight)) / 2;
+      }
       const track = this.track.getBoundingClientRect();
       this.top = track.top + window.scrollY;
       this.range = Math.max(1, track.height - pin.height);
@@ -276,6 +285,16 @@
       const edge = distance => Math.abs(distance) < bridge
         ? Math.pow(bridge - Math.abs(distance), 2) / (4 * bridge) : 0;
       const pinY = continuous ? edge(rawProgress * this.range) - edge((rawProgress - 1) * this.range) : 0;
+      // Outside the sticky interval only part of the stage is on screen. Fit
+      // the moving card between the fixed header and the bottom of the window.
+      let centerY = 0, halfStageHeight = 0;
+      if (this.fitPreview && mode === '3d') {
+        const stageTop = this.stickyTop + (progress - rawProgress) * this.range + pinY + this.stageOffset;
+        const top = Math.max(0, this.stickyTop - stageTop);
+        const bottom = Math.min(this.stageHeight, window.innerHeight - stageTop);
+        centerY = (top + bottom - this.stageHeight) / 2;
+        halfStageHeight = (bottom - top) / 2;
+      }
       // Direct travel: every scroll delta moves the previews, including
       // through the face-on position. There are no hold windows or snapping.
       let position = travel;
@@ -303,9 +322,35 @@
         const offset = index - position, angle = offset * 96, radians = angle * Math.PI / 180;
         const opacity = clamp(1 - Math.abs(offset) / .78);
         const interactive = index === active;
-        setStyle(plane, '--x', `${mode === '3d' ? Math.sin(radians) * this.radius : 0}px`);
-        setStyle(plane, '--y', `${mode === '3d' ? -offset * this.pitch : 0}px`);
-        setStyle(plane, '--z', `${mode === '3d' ? (Math.cos(radians) - 1) * this.radius : 0}px`);
+        const sin = Math.sin(radians), cos = Math.cos(radians);
+        const x = mode === '3d' ? sin * this.radius : 0;
+        let y = mode === '3d' ? -offset * this.pitch : 0;
+        let z = mode === '3d' ? (cos - 1) * this.radius : 0;
+        if (this.fitPreview && mode === '3d' && opacity > 0) {
+          // Both ends of the rotated card project by perspective / (perspective - depth).
+          // Move it back just enough to keep all four corners inside the padded stage.
+          const inset = 12;
+          const halfHeight = Math.max(1, halfStageHeight - inset);
+          const frontDepth = z + this.halfCardWidth * Math.abs(sin);
+          const freeTravel = Math.max(0, halfHeight * (1 - frontDepth / this.perspective) - this.halfCardHeight);
+          // On a shallow stage, ease the vertical travel before shrinking the
+          // image. Follow the original spiral wherever its full height fits.
+          const spareTravel = halfHeight * .16;
+          if (Math.abs(y) > freeTravel) {
+            y = Math.sign(y) * (freeTravel + spareTravel * Math.tanh((Math.abs(y) - freeTravel) / spareTravel));
+          }
+          for (const edgeX of [-this.halfCardWidth, this.halfCardWidth]) {
+            const edgeDepth = -edgeX * sin;
+            const widthRatio = Math.abs(x + edgeX * cos) / Math.max(1, this.halfStageWidth - inset);
+            const heightRatio = (Math.abs(y + centerY * edgeDepth / this.perspective) + this.halfCardHeight)
+              / halfHeight;
+            z = Math.min(z, this.perspective * (1 - Math.max(widthRatio, heightRatio)) - edgeDepth);
+          }
+          y += centerY * (1 - z / this.perspective);
+        }
+        setStyle(plane, '--x', `${x}px`);
+        setStyle(plane, '--y', `${y}px`);
+        setStyle(plane, '--z', `${z}px`);
         setStyle(plane, '--rotate-y', `${mode === '3d' ? angle : 0}deg`);
         setStyle(plane, '--plane-opacity', opacity.toFixed(4));
         const shaded = mode === '3d' && !this.touch.matches && window.innerWidth > 749;

@@ -80,3 +80,46 @@ body.template-index {
   .template-index .home-flow-item { translate: none; }
   .template-index .project-gallery__pin { translate: none !important; }
 }
+
+/* The beta header floats over the sculpture and subsequent sections. Contrast
+   belongs to the individual controls and open menus, leaving the header clear. */
+.beta-preview.template-index .site-header,
+.beta-preview.template-index .site-header.is-scrolled {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.beta-preview.template-index .site-header::before {
+  content: none;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.beta-preview.template-index .site-header :is(.nav__link, .nav-toggle, .effect-control, .language-switch > summary) {
+  color: #f6f5f2;
+  background: rgb(17 18 19 / 88%);
+  border-radius: 999px;
+}
+.beta-preview.template-index .site-header :is(.nav__link, .nav-toggle, .effect-control, .language-switch > summary):hover {
+  background: #30302e;
+}
+.beta-preview.template-index .site-header .effect-control[aria-pressed='true'] { color: #ffb18e; }
+.beta-preview.template-index .language-switch__options,
+.beta-preview.template-index .site-header .mobile-nav:not([hidden]) { background: #1c1d1b; }
+
+/* Clip the wide wordmark at the sides while letting the top of the artwork
+   paint behind the sticky header. Keep both ends inside a short viewport. */
+.beta-preview.template-index .studio-stage {
+  overflow: clip visible;
+}
+.beta-preview.template-index .studio-art {
+  top: calc(10px - var(--header-h));
+  height: min(650px, 85svh, 65vw);
+}
+@media (max-width: 749px) {
+  .beta-preview.template-index .studio-art {
+    height: min(470px, 95vw, 85svh);
+  }
+}

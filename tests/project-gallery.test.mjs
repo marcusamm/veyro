@@ -68,9 +68,10 @@ function card(data) {
 
 // The actual shipped class runs against document geometry and native-link state.
 // CSS perspective, painting and real keyboard navigation are separately browser-reviewed.
-function fixture({ count = 3, demos, reduced = false, paused = false, motion = true, height = 900, width = 1440, pinHeight = 720, sticky = true, depth = true, io = true, absoluteTop = 400, withDepth = true, homepage = false, touch = width < 750 } = {}) {
+function fixture({ count = 3, demos, reduced = false, paused = false, motion = true, height = 900, width = 1440, pinHeight = 720, stageHeight = 420, sticky = true, depth = true, io = true, absoluteTop = 400, withDepth = true, homepage = false, beta = false, touch = width < 750 } = {}) {
   const window = new Element(), document = new Element(), root = new Element();
   const body = new Element('body'); if (motion) body.classList.add('has-motion'); if (paused) body.classList.add('effects-paused'); if (homepage) body.classList.add('template-index');
+  if (beta) body.classList.add('beta-preview');
   const make = (tag, key) => { const el = new Element(tag); el.setAttribute(`data-gallery-${key}`, ''); return el; };
   const track = make('div', 'track'), pin = make('div', 'pin'), stage = make('div', 'stage');
   const depthLayer = withDepth ? make('div', 'depth') : null;
@@ -87,7 +88,10 @@ function fixture({ count = 3, demos, reduced = false, paused = false, motion = t
   let layoutReads = 0;
   track.getBoundingClientRect = () => { layoutReads++; const h = parseFloat(root.style.getPropertyValue('--gallery-scroll-height')) || pinHeight; const top = absoluteTop - window.scrollY; return { top, bottom: top + h, height: h, width }; };
   pin.getBoundingClientRect = () => ({ top: 88, height: pinHeight, width });
-  stage.getBoundingClientRect = () => ({ top: 140, height: 420, width: width - 100 });
+  stage.getBoundingClientRect = () => ({ top: 140, height: stageHeight, width: width - 100 });
+  for (const plane of stage.children) Object.defineProperty(plane, 'offsetHeight', {
+    get: () => Math.round((parseFloat(root.style.getPropertyValue('--gallery-card-width')) - 2) / 1.6 + 2),
+  });
   const media = new Element(); media.matches = reduced;
   const pending = new Map(); let next = 0;
   const observers = { mutation: [], resize: [], intersection: [] };
@@ -97,7 +101,7 @@ function fixture({ count = 3, demos, reduced = false, paused = false, motion = t
   Object.assign(window, { CSS, ResizeObserver }); if (io) window.IntersectionObserver = IntersectionObserver;
   vm.runInNewContext(source, {
     window, document, URL, CSS, matchMedia: query => query === '(pointer: coarse)' ? { matches: touch } : media,
-    getComputedStyle: () => ({ top: '88px' }),
+    getComputedStyle: () => ({ top: '88px', perspective: width < 750 ? '850px' : '1500px' }),
     requestAnimationFrame: callback => { const id = ++next; pending.set(id, callback); return id; },
     cancelAnimationFrame: id => pending.delete(id),
     MutationObserver: Observer('mutation'), ResizeObserver, IntersectionObserver,
@@ -147,6 +151,42 @@ function expectCentered(state, index) {
 }
 
 describe('Native-scroll helix showcase', () => {
+  it.each([
+    { width: 390, height: 844, pinHeight: 756, stageHeight: 580 },
+    { width: 842, height: 658, pinHeight: 570, stageHeight: 424 },
+    { width: 1440, height: 900, pinHeight: 812, stageHeight: 668 },
+  ])('keeps every projected beta card corner between the labels and on screen: %j', options => {
+    const state = fixture({ ...options, homepage: true, beta: true });
+    const { width, height, pinHeight, stageHeight } = options;
+    const perspective = width < 750 ? 850 : 1500;
+    const stage = state.stage.getBoundingClientRect();
+    const halfWidth = parseFloat(state.root.style.getPropertyValue('--gallery-card-width')) / 2;
+    const viewed = new Set();
+    for (let tick = -39; tick <= 139; tick++) {
+      state.progress(tick / 100);
+      const track = state.track.getBoundingClientRect();
+      const stickyOffset = Math.min(Math.max(88, track.top), track.bottom - pinHeight);
+      const stageTop = stickyOffset + 52 + parseFloat(state.root.style.getPropertyValue('--gallery-pin-y'));
+      for (const plane of visible(state)) {
+        viewed.add(plane);
+        const prop = key => parseFloat(plane.style.getPropertyValue(key));
+        const angle = prop('--rotate-y') * Math.PI / 180;
+        for (const dx of [-halfWidth, halfWidth]) {
+          const scale = perspective / (perspective - prop('--z') + dx * Math.sin(angle));
+          const x = stage.width / 2 + (prop('--x') + dx * Math.cos(angle)) * scale;
+          expect(x).toBeGreaterThan(10);
+          expect(x).toBeLessThan(stage.width - 10);
+          for (const dy of [-plane.offsetHeight / 2, plane.offsetHeight / 2]) {
+            const y = stageTop + stageHeight / 2 + (prop('--y') + dy) * scale;
+            expect(y).toBeGreaterThan(Math.max(88, stageTop) + 10);
+            expect(y).toBeLessThan(Math.min(height, stageTop + stageHeight) - 10);
+          }
+        }
+      }
+    }
+    expect(viewed.size).toBe(3);
+  });
+
   it.each([2, 3, 5])('passes each of %i projects face-on, with metadata and native current link', count => {
     const state = fixture({ count });
     expect(state.root.classList.contains('is-helix-ready')).toBe(true);

@@ -48,7 +48,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build:site -- --check
           npm run typecheck
-          npx vitest run tests/site-beta.test.mjs tests/beta-enquiry.test.mjs tests/site-seo.test.mjs tests/site-currency.test.mjs tests/plan-picker-tiers.test.mjs
+          npx vitest run tests/site-beta.test.mjs tests/beta-enquiry.test.mjs tests/site-seo.test.mjs tests/site-currency.test.mjs tests/plan-picker-tiers.test.mjs tests/project-gallery.test.mjs
 
       - name: Migrate preview D1 and deploy beta Worker
         env:
