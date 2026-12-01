@@ -123,3 +123,6 @@ body.template-index {
     height: min(470px, 95vw, 85svh);
   }
 }
+@media (max-width: 499px) {
+  .beta-preview.template-index .language-switch__options { left: 0; right: auto; }
+}

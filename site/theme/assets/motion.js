@@ -4,6 +4,7 @@
   const strings = (() => { try { return JSON.parse(document.getElementById('ThemeStrings')?.textContent || '{}'); } catch (_) { return {}; } })();
   const boot = () => {
     const body = document.body;
+    const betaHome = body.matches('.beta-preview.template-index');
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
     const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
     const clamp = (n, a = 0, b = 1) => Math.max(a, Math.min(b, n));
@@ -236,7 +237,11 @@
         const ax = -.1 + Math.sin(idle * .18) * .045 - pointerY * .12 - s * .18;
         const az = -.16 + Math.sin(idle * .15) * .025 + s * .14 - (1 - settle) * .07;
         const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax), cz = Math.cos(az), sz = Math.sin(az);
-        const scale = Math.min(width / 3.6, height / 3.1) * (1.025 - s * .1);
+        // The separated tips span a taller silhouette during formation. Leave
+        // space in the beta canvas as they assemble and respond to the pointer.
+        const verticalSpan = betaHome ? 3.3 + .7 * (1 - settle) : 3.1;
+        const centerY = height * (betaHome ? .52 : .49) + s * 24;
+        const scale = Math.min(width / 3.6, height / verticalSpan) * (1.025 - s * .1);
         const camera = 4.6 - s * .38;
         const localRadius = Math.min(width * .2, 145);
         const pointerScreenX = pointerU * width, pointerScreenY = pointerV * height;
@@ -256,7 +261,7 @@
           const px = rx * cz - ry * sz, py = rx * sz + ry * cz;
           const perspective = camera / (camera - depth);
           let screenX = width * .49 + px * scale * perspective - s * width * .025;
-          let screenY = height * .49 - py * scale * perspective + s * 24;
+          let screenY = centerY - py * scale * perspective;
           const dx = screenX - pointerScreenX, dy = screenY - pointerScreenY;
           const distance = strength > .001 ? Math.hypot(dx, dy) : localRadius;
           const near = strength > .001 ? Math.pow(clamp(1 - distance / localRadius), 2) * strength : 0;
@@ -401,7 +406,6 @@
     });
 
     // Buttons spring gently towards the pointer; the hit area does not move.
-    const betaHome = body.matches('.beta-preview.template-index');
     const demoLabel = hero?.querySelector('.studio-action .btn--primary')?.textContent.trim();
     const buttonSelector = betaHome ? 'a.btn--primary' : '.studio-action .btn, .site-header__cta';
     document.querySelectorAll(buttonSelector).forEach(el => {

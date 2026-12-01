@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 afterAll(async () => { await browser?.close(); });
 
-async function mount({ mobile = false, reduced = false, lowPower = false } = {}) {
+async function mount({ mobile = false, reduced = false, lowPower = false, beta = false } = {}) {
   const context = await browser.newContext({ viewport: { width: mobile ? 390 : 1100, height: 1000 }, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const errors = [], requests = [];
   sessions.push({ context, errors, requests });
@@ -65,7 +65,10 @@ async function mount({ mobile = false, reduced = false, lowPower = false } = {})
     document.addEventListener('click', e => { const c=e.target.closest('a,button,summary,input,select,label'); if(c)qa.activations.push(c.id || c.tagName); });
   }, { lowPower });
   await context.route('**/*', route => {
-    if (route.request().url() === 'https://particle-scene.test/' && route.request().method() === 'GET') return route.fulfill({ contentType: 'text/html', body: fixture });
+    if (route.request().url() === 'https://particle-scene.test/' && route.request().method() === 'GET') {
+      const body = beta ? fixture.replace('<body class="has-motion">', '<body class="has-motion beta-preview template-index">') : fixture;
+      return route.fulfill({ contentType: 'text/html', body });
+    }
     requests.push(`${route.request().method()} ${route.request().url()}`); return route.abort();
   });
   const page = await context.newPage();
@@ -124,6 +127,18 @@ describe('Existing hero particle V through the real browser renderer', () => {
       await settle(page);const rendered=await frame(page);
       expect(rendered.count).toBe(count);expect(rendered.alpha).toBeGreaterThan(1000);expect(rendered.countCanvases).toBe(1);
       if(mobile)expect(rendered.canvas).toEqual([540,705]);
+    }
+  });
+
+  it('keeps both tips and the bottom of the beta V on the canvas throughout formation', async () => {
+    const page = await mount({ beta: true });
+    for (let sample = 0; sample <= 20; sample++) {
+      const clearance = await page.evaluate(() => {
+        const height = document.querySelector('[data-particle-scene]').clientHeight;
+        return Math.min(...window.sceneQA.dots.map(([, y, radius]) => Math.min(y - radius, height - y - radius)));
+      });
+      expect(clearance, 'Canvas clearance at ' + sample * 100 + ' ms').toBeGreaterThan(0);
+      await advance(page, 100);
     }
   });
 
