@@ -1,6 +1,7 @@
+import { addonOptions, enquiryLinkParams } from './enquiry-options';
 // Bygger Shopify-lignende Liquid-objekter ud fra indholdet og gengiver en hel side.
 import type { SiteData, SitePage, SiteProduct, SectionData, TemplateData } from './content';
-import { Color, translate, engine, parsedFile, sectionSchema, themeSettingsSchema, type FormState, type RenderHooks, type SettingDef } from './engine';
+import { Color, translate, engine, handleize, parsedFile, sectionSchema, themeSettingsSchema, type FormState, type RenderHooks, type SettingDef } from './engine';
 import { canonicalLanguageUrl, contentText, isSwedishHost, localizedContent, localizedPath, localizeLinks, SITE_LANGUAGES, type SiteLanguage } from './localization';
 import { THEME_FILES } from './theme.generated';
 import { displayPrice } from './currency';
@@ -194,6 +195,10 @@ export function renderSitePage(site: SiteData, req: RenderRequest): string {
 
   const tplName = templateFor(req);
   const tpl: TemplateData | undefined = site.templates[tplName] ?? site.templates[req.type === 'page' ? 'page' : '404'];
+  const selectedEnquiry = req.betaPreview && req.forms?.__contact;
+  const contactId = selectedEnquiry && tpl?.order.find(id => tpl.sections[id]?.type === 'contact-form' && !tpl.sections[id]?.disabled);
+  const selection = contactId && selectedEnquiry ? enquiryLinkParams(selectedEnquiry).toString() : '';
+  const contactAnchor = contactId && tpl ? handleize(tpl.sections[contactId]?.settings?.anchor || contactId) : '';
   const title =
     req.type === 'index'
       ? site.shop.name
@@ -244,7 +249,8 @@ export function renderSitePage(site: SiteData, req: RenderRequest): string {
       const targetPath = req.type === '404' ? '/' : req.path;
       const canonical = canonicalLanguageUrl(targetPath, code, req.canonicalOrigin);
       const url = productionHost ? canonical : localizedPath(targetPath, code);
-      return { code, label: { da: 'Dansk', en: 'English', sv: 'Svenska' }[code], url: url + `?lang=${code}`, canonical, current: language === code };
+      const switchUrl = url + `?lang=${code}` + (selection ? `&${selection}#${contactAnchor}` : '');
+      return { code, label: { da: 'Dansk', en: 'English', sv: 'Svenska' }[code], url: switchUrl, canonical, current: language === code };
     }),
     language_label: { da: 'Vælg sprog', en: 'Choose language', sv: 'Välj språk' }[language],
     current_page: 1,
@@ -252,6 +258,7 @@ export function renderSitePage(site: SiteData, req: RenderRequest): string {
     content_for_header: '',
     localization: { language: { iso_code: language }, country: { iso_code: 'DK' } },
     customer: null,
+    beta_addons: req.betaPreview ? addonOptions(language) : [],
     webshop_tiers: WEBSHOP_TIERS.map(tier => ({ ...tier, price: displayPrice(tier.price_dkk, language) })),
   };
   if (req.page) globals.page = { ...pageDrop(req.page), original_content: originalPageContent };

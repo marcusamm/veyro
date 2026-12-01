@@ -131,6 +131,12 @@ export interface FormState {
   body?: string;
   service?: string;
   webshop_tier?: string;
+  addons?: string;
+  pilot?: string;
+  generated_note?: string;
+  company?: string;
+  website?: string;
+  consent?: boolean;
 }
 
 /** Data, som de særlige tags ({% sections %}, {% form %}) skal bruge under gengivelsen */
@@ -187,8 +193,9 @@ function createEngine(): Liquid {
   engine.registerFilter('asset_url', function (this: any, f: string) {
     return `//${(this.context.globals.__hooks as RenderHooks).host}/assets/${f}?v=${THEME_VERSION}`;
   });
+  engine.registerFilter('studio_asset_url', (name: string) => `/studio-runtime/${encodeURIComponent(name)}?v=${THEME_VERSION}`);
   engine.registerFilter('stylesheet_tag', (u: string) => `<link rel="stylesheet" href="${escAttr(u)}">`);
-  engine.registerFilter('preload_tag', (u: string) => `<link rel="preload" href="${escAttr(u)}" as="font" type="font/woff2" crossorigin>`);
+  engine.registerFilter('preload_tag', (u: string) => `<link rel="preload" href="${escAttr(u)}" as="font" type="font/woff2" crossorigin fetchpriority="high">`);
   engine.registerFilter('image_url', function (this: any, img: any) {
     const src = img && typeof img === 'object' ? img.src : img ? String(img) : '';
     return src.startsWith('/') && !src.startsWith('//') ? `//${(this.context.globals.__hooks as RenderHooks).host}${src}` : src;

@@ -10,7 +10,10 @@
       <h2 class="t-lg">{{ section.settings.heading }}</h2>
       {%- if section.settings.text != blank -%}<div class="rte">{{ section.settings.text }}</div>{%- endif -%}
       <div class="actions">
-        {% render 'button', label: section.settings.primary_label, url: section.settings.primary_link, style: 'secondary' %}
+        {%- assign pilot_link = section.settings.primary_link -%}
+        {%- if beta_preview and template.name == 'index' -%}{%- assign pilot_link = routes.root_url | append: '?ydelse=testkunde&pilot=drift#kontakt' -%}
+        {%- elsif beta_preview and template.suffix != 'drift' -%}{%- assign pilot_link = '/pages/kontakt?ydelse=testkunde&pilot=drift#formular' -%}{%- endif -%}
+        {% render 'button', label: section.settings.primary_label, url: pilot_link, style: 'secondary' %}
         {%- if section.settings.secondary_label != blank -%}<a class="arrow-link" href="{{ section.settings.secondary_link }}">{{ section.settings.secondary_label | escape }}</a>{%- endif -%}
       </div>
     </div>

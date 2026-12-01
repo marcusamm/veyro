@@ -9,6 +9,12 @@
   assign limits = s.limits | newline_to_br | split: '<br />'
   assign key = s.handle | default: s.title | handle
   assign card_id = 'pakke-' | append: key | append: id_suffix
+  assign button_link = s.button_link
+  if beta_preview and s.status == 'coming' and template.name == 'index'
+    assign button_link = routes.root_url | append: '?ydelse=testkunde&pilot=' | append: key | append: '#kontakt'
+  elsif beta_preview and s.status == 'coming' and template.suffix != 'drift'
+    assign button_link = '/pages/kontakt?ydelse=testkunde&pilot=' | append: key | append: '#formular'
+  endif
   assign card_price = s.price
   assign choice_value = key
   if beta_preview and request.locale.iso_code == 'en'
@@ -70,7 +76,7 @@
   {%- if layout == 'detail' and s.note != blank -%}<div class="pc__note rte">{{ s.note }}</div>{%- endif -%}
   </div>
   <div class="pc__actions" data-plan-actions>
-    {% render 'button', label: s.button_label, url: s.button_link, style: s.button_style %}
+    {% render 'button', label: s.button_label, url: button_link, style: s.button_style %}
     {%- if s.details_label != blank and s.details_link != blank -%}
       <a class="pc__details" href="{{ s.details_link }}">{{ s.details_label | escape }}</a>
     {%- endif -%}

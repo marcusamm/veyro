@@ -1,0 +1,55 @@
+{%- comment -%}Palette and type samples use the final declarations of each working demo's assets/style.css.{%- endcomment -%}
+{%- liquid
+  case concept
+    when 'craft'
+      assign name = 'Holm Tømrer'
+      assign palette = '#EEF0E9,#233A3C,#925A38'
+      assign display_font = 'Barlow Condensed'
+      assign body_font = 'Barlow'
+    when 'salon'
+      assign name = 'Salon Nord'
+      assign palette = '#F4EFE6,#29231F,#572B36'
+      assign display_font = 'Jost'
+      assign body_font = 'Jost'
+    when 'shop'
+      assign name = 'Lerværk'
+      assign palette = '#F4F0E8,#393B2E,#64523E'
+      assign display_font = 'Georgia'
+      assign body_font = 'Instrument Sans'
+  endcase
+-%}
+{%- if name -%}
+  {%- assign key = 'concept_notes.' | append: concept | append: '.' -%}
+  {%- assign colors = palette | split: ',' -%}
+  {%- assign roles = 'paper,ink,accent' | split: ',' -%}
+  <details class="concept-notes" data-design-study="{{ concept }}">
+    <summary><span>{{ 'concept_notes.summary' | t: name: name | escape }}</span><span class="concept-notes__indicator" aria-hidden="true"></span></summary>
+    <dl class="concept-notes__body">
+      <dt>{{ 'concept_notes.challenge' | t | escape }}</dt>
+      <dd>{{ key | append: 'challenge' | t | escape }}</dd>
+      <dt>{{ 'concept_notes.solution' | t | escape }}</dt>
+      <dd>{{ key | append: 'solution' | t | escape }}</dd>
+      <dt>{{ 'concept_notes.palette' | t | escape }}</dt>
+      <dd>
+        <ul class="concept-notes__palette" role="list">
+          {% for color in colors %}
+            <li>
+              <span class="concept-notes__chip" style="--swatch:{{ color }}" aria-hidden="true"></span>
+              <span>{{ 'concept_notes.' | append: roles[forloop.index0] | t | escape }}</span>
+              <code>{{ color }}</code>
+            </li>
+          {% endfor %}
+        </ul>
+      </dd>
+      <dt>{{ 'concept_notes.type' | t | escape }}</dt>
+      <dd class="concept-notes__types">
+        {% if display_font == body_font %}
+          <span><b class="concept-notes__display">{{ display_font }}</b>{{ 'concept_notes.both' | t | escape }}</span>
+        {% else %}
+          <span><b class="concept-notes__display">{{ display_font }}</b>{{ 'concept_notes.headings' | t | escape }}</span>
+          <span><b class="concept-notes__text">{{ body_font }}</b>{{ 'concept_notes.body' | t | escape }}</span>
+        {% endif %}
+      </dd>
+    </dl>
+  </details>
+{%- endif -%}

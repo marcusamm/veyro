@@ -20,12 +20,21 @@
         url.searchParams.delete('ydelse');
         url.searchParams.delete('webshop_niveau');
       }
+      const addons = document.querySelector('[data-enquiry-addons]');
+      if (addons) {
+        url.searchParams.delete('tilvalg');
+        addons.value.split(',').filter(Boolean).forEach(id => url.searchParams.append('tilvalg', id));
+        const pilot = document.querySelector('[data-pilot-choice] select');
+        if (pilot?.value && service?.value === 'Testkunde') url.searchParams.set('pilot', pilot.value);
+        else url.searchParams.delete('pilot');
+      }
       url.hash = location.hash;
       link.href = url.href;
     });
   };
   updateLinks();
   window.addEventListener('hashchange', updateLinks);
+  document.addEventListener('veyro:enquiry-change', updateLinks);
   document.addEventListener('change', event => {
     if (event.target.matches('select[name="contact[Ydelse]"], [data-webshop-enquiry-select]')) {
       event.target.dataset.userChanged = 'true';

@@ -427,6 +427,8 @@
   function initCookies() {
     const banner = document.querySelector('[data-cookie]');
     if (!banner) return;
+    const preview = document.body.classList.contains('beta-preview');
+    let opener = null;
     const prefs = banner.querySelector('[data-cookie-prefs]');
     const btn = (a) => banner.querySelector(`[data-cookie-action="${a}"]`);
     const status = banner.querySelector('[data-cookie-status]');
@@ -450,8 +452,15 @@
       if (customize) showPrefs(true);
     };
     const close = () => {
+      const ownedFocus = banner.contains(document.activeElement);
+      const keyboardFocus = ownedFocus && document.activeElement.matches(':focus-visible');
       banner.hidden = true;
       document.documentElement.classList.remove('cookie-open');
+      if (preview && ownedFocus) {
+        const next = opener || (keyboardFocus && document.querySelector('.site-header .logo'));
+        if (next) next.focus({ preventScroll: true });
+      }
+      opener = null;
     };
     const showPrefs = (show) => {
       prefs.hidden = !show;
@@ -509,7 +518,10 @@
       prefs.querySelectorAll('[data-consent]').forEach((i) => (choice[i.dataset.consent] = i.checked));
       save(choice);
     });
-    document.querySelectorAll('[data-cookie-open]').forEach((el) => el.addEventListener('click', () => open(true)));
+    document.querySelectorAll('[data-cookie-open]').forEach((el) => el.addEventListener('click', () => {
+      opener = el;
+      open(true);
+    }));
 
     const sync = () => {
       const record = stored();
@@ -568,11 +580,14 @@
     window.location.replace(prefix + OLD_ANCHORS[hash] + search + (hash in NEW_HASH ? NEW_HASH[hash] : hash));
   }
 
+  // Deferred scripts can wire the consent controls as soon as the document is parsed.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initCookies, { once: true });
+  else initCookies();
+
   document.addEventListener('DOMContentLoaded', () => {
     redirectOldAnchors();
     initHeader();
     initSection(document);
-    initCookies();
     initVariants();
   });
 })();

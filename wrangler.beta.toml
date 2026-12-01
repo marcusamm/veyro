@@ -7,7 +7,10 @@ routes = [{ pattern = "beta.veyro.dk", custom_domain = true }]
 
 [build]
 command = "npm run build:beta"
-watch_dir = ["site", "public/demo"]
+watch_dir = [
+  "site", "public/demo", "scripts/build-beta.mjs", "scripts/build-site.mjs", "package-lock.json",
+  "src/site/currency.ts", "src/site/webshop-tiers.ts", "src/site/enquiry-options.ts"
+]
 
 [dev]
 ip = "127.0.0.1"

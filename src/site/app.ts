@@ -1,4 +1,5 @@
 // Salgshjemmesiden veyro.dk. Kører i samme Worker som kundepanelet, men på sine egne domæner (SITE_HOSTS).
+import { addonOptions, eligibleAddons, enquiryFromSearch, enquiryMonthlyTotal } from './enquiry-options';
 import { Hono, type Context } from 'hono';
 import { LOGISTICS_ORIGIN } from '../logistics-site';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -15,7 +16,7 @@ import { latestTemplate, veyroInfo } from '../lib/nda';
 import { sampleNdaPdf } from '../lib/nda-docs';
 import { asset, THEME_VERSION, translate, warmUp, type FormState } from './engine';
 import { blockEmailKey, countView, createLead, ipHash, isBlockedSender, LEAD_KIND_LABEL, markLeadNotified, type LeadCartLine, type LeadKind } from './leads';
-import { canonicalLanguageUrl, isSwedishHost, languagePath, localizedPath, requestLanguage, SITE_LANGUAGES, SWEDISH_ORIGIN, type SiteLanguage } from './localization';
+import { canonicalLanguageUrl, contentText, isSwedishHost, languagePath, localizedPath, requestLanguage, SITE_LANGUAGES, SWEDISH_ORIGIN, type SiteLanguage } from './localization';
 import { LANGUAGE_COOKIE, domainLanguageRedirect } from './language-routing';
 import { cartDrop, renderSitePage, type CartLine, type RenderRequest } from './render';
 import { displayPrice } from './currency';
@@ -454,6 +455,15 @@ async function respond(c: Context<SiteEnv>, path: string, forms: Record<string, 
 function formsFromQuery(c: Context<SiteEnv>): Record<string, FormState> | null {
   const id = c.req.query('form');
   if (c.req.query('kontakt') === 'ok' && id) return { [id]: { 'posted_successfully?': true, errors: null } };
+  if (c.env.BETA_PREVIEW === '1') {
+    const url = new URL(c.req.url);
+    const choice = enquiryFromSearch(url.searchParams);
+    if (choice) {
+      const language = requestLanguage(url.pathname, url.hostname);
+      const note = enquiryNote(choice.service, choice.webshop_tier, choice.addons, choice.pilot, language);
+      return { __contact: { 'posted_successfully?': false, errors: null, ...choice, body: note, generated_note: note } };
+    }
+  }
   // Render the chosen webshop tier even without JavaScript. Form state also bypasses the shared HTML cache.
   if (['pakke-webshop', 'webshop'].includes(c.req.query('ydelse') ?? '')) {
     const choice = c.req.query('webshop_niveau');
@@ -478,6 +488,22 @@ for (const language of ['en', 'sv'] as const) {
 
 // ---------- Formularer ----------
 
+function enquiryNote(service: string, tierId: string | undefined, addons: string, pilot: string | undefined, language: SiteLanguage): string {
+  const t = (key: string) => translate('beta_enquiry.' + key, {}, language);
+  if (service === 'Testkunde') {
+    const pilotName = pilot === 'drift' ? 'Drift' : pilot === 'alt-inkl' ? 'Alt inkl.' : '';
+    return [t('pilot') + (pilotName ? ' · ' + contentText(pilotName, language) : ''), t('nonbinding')].join('\n');
+  }
+  const lines = [contentText(service, language)];
+  const tier = webshopTier(tierId);
+  if (service === 'Pakke: Webshop') {
+    const choice = tier ? translate('webshop_tiers.option_label', { capacity: tier.capacity, price: displayPrice(tier.price_dkk, language) }, language) : translate('webshop_enquiry.custom', {}, language);
+    lines.push(translate('webshop_tiers.label', {}, language) + ' · ' + choice);
+  }
+  if (addons) lines.push(t('selected') + ' · ' + addons.split(',').map(t).join(', '));
+  return lines.join('\n');
+}
+
 function formErrors(fields: Record<string, string>, language: SiteLanguage = 'da'): FormState['errors'] {
   const keys = Object.keys(fields);
   return Object.assign(keys, { messages: fields, translated_fields: Object.fromEntries(keys.map((k) => [k, k === 'email' ? 'E-mail' : k === 'webshop_tier' ? translate('webshop_tiers.label', {}, language) : k])) });
@@ -500,6 +526,10 @@ site.post('/contact', async (c) => {
     const m = k.match(/^contact\[(.{1,60})\]$/);
     if (m && typeof v === 'string' && Object.keys(fields).length < 40) fields[m[1]!] = v.trim().slice(0, 5000);
   }
+  const betaEnquiry = c.env.BETA_PREVIEW === '1' && formId.startsWith('Contact-');
+  const service = fields['Ydelse'] || '';
+  const addons = eligibleAddons(service, fields['Tilvalg-id']);
+  const pilot = service === 'Testkunde' && ['drift', 'alt-inkl'].includes(fields['Pilotløsning'] || '') ? fields['Pilotløsning'] : undefined;
   const rawWebshopChoice = fields['Webshopniveau'] || '60';
   const webshopChoice = normalizeWebshopTierId(rawWebshopChoice) ?? rawWebshopChoice;
   // Enquiry details are derived from our tier model, never from a submitted price or limit.
@@ -517,7 +547,8 @@ site.post('/contact', async (c) => {
   if (String(body['website_url'] ?? '').trim()) return success();
 
   const state = (errors: Record<string, string>): Record<string, FormState> => ({
-    [formId]: { 'posted_successfully?': false, errors: formErrors(errors, language), name: fields['name'] ?? '', email: fields['email'] ?? '', body: fields['body'] ?? '', service: fields['Ydelse'] ?? '', webshop_tier: webshopChoice },
+    [formId]: { 'posted_successfully?': false, errors: formErrors(errors, language), name: fields['name'] ?? '', email: fields['email'] ?? '', body: fields['body'] ?? '', service: fields['Ydelse'] ?? '', webshop_tier: webshopChoice,
+      ...(betaEnquiry ? { addons: addons.join(','), pilot, generated_note: String(body['enquiry_note'] || '').slice(0, 1000), company: fields['Virksomhed'], website: fields['Hjemmeside'], consent: !!fields['Samtykke'] } : {}) },
   });
 
   const ip = c.req.header('CF-Connecting-IP') ?? null;
@@ -550,6 +581,24 @@ site.post('/contact', async (c) => {
     if (!cart.length) errors.form = errorText('empty_cart');
   }
   if (Object.keys(errors).length) return respond(c, returnPath, state(errors), 422);
+
+  if (betaEnquiry) {
+    for (const key of ['Tilvalg-id', 'Tilvalg', 'Pilotløsning', 'Pilotløsning-id', 'Vist månedspris med tilvalg']) delete fields[key];
+    const estimated = enquiryMonthlyTotal(service, webshopChoice, addons, language);
+    if (estimated !== undefined) fields['Vist månedspris med tilvalg'] = translate('beta_enquiry.currency_amount', { amount: estimated }, language) + ' ' + translate('webshop_enquiry.per_month_ex_vat', {}, language);
+    if (addons.length) {
+      fields['Tilvalg-id'] = addons.join(',');
+      fields['Tilvalg'] = addonOptions(language).filter(option => addons.includes(option.id)).map(option => {
+        const label = translate('beta_enquiry.' + option.id, {}, language);
+        const price = translate('beta_enquiry.currency_amount', { amount: option.amount }, language);
+        return label + ' (+' + price + translate('subscriptions.per_month', {}, language) + ')';
+      }).join(', ');
+    }
+    if (pilot) {
+      fields['Pilotløsning-id'] = pilot;
+      fields['Pilotløsning'] = pilot === 'drift' ? 'Drift' : 'Alt inkl.';
+    }
+  }
 
   if (fields['Ydelse'] === 'Pakke: Webshop') {
     fields['Webshopniveau-id'] = webshopChoice;
@@ -595,7 +644,7 @@ site.post('/contact', async (c) => {
       ...(fields['Virksomhed'] ? [`Virksomhed: ${fields['Virksomhed']}`] : []),
       ...(fields['Hjemmeside'] ? [`Hjemmeside: ${fields['Hjemmeside']}`] : []),
       ...(fields['Ydelse'] ? [`Ydelse: ${fields['Ydelse']}`] : []),
-      ...['Webshopniveau', 'Webshoppris DKK ekskl. moms', 'Vist webshoppris', 'Webshopgrænser', 'Webshopimport'].filter(k => fields[k]).map(k => `${k}: ${fields[k]}`),
+      ...['Webshopniveau', 'Webshoppris DKK ekskl. moms', 'Vist webshoppris', 'Webshopgrænser', 'Webshopimport', 'Tilvalg', 'Vist månedspris med tilvalg', 'Pilotløsning'].filter(k => fields[k]).map(k => `${k}: ${fields[k]}`),
       ...(['Branche', 'Antal medarbejdere'] as const).filter((k) => fields[k]).map((k) => `${k}: ${fields[k]}`),
       ...(cart ?? []).map((l) => `Kurv: ${l.quantity} × ${l.title} – ${formatKr(l.price * l.quantity)} ${l.interval === 'year' ? 'pr. år' : 'pr. md.'}`),
       ...(fields['body'] ? [`Besked: ${fields['body']}`] : []),

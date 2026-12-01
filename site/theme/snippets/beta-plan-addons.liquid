@@ -1,0 +1,30 @@
+{%- if request.page_type == 'index' -%}
+  {%- assign destination = routes.root_url | append: '#kontakt' -%}
+{%- else -%}
+  {%- assign destination = '/pages/kontakt' | localized_url | append: '#formular' -%}
+{%- endif -%}
+<form class="plan-addons" method="get" action="{{ destination | escape }}" data-plan-addons data-total-label="{{ 'beta_enquiry.monthly_total' | t | escape }}" data-interval="{{ initial.interval | escape }}">
+  <noscript>
+    <label class="plan-addons__field">{{ 'public.choose_plan' | t }}
+      <select name="ydelse">{%- for block in section.blocks -%}<option value="pakke-{{ block.settings.handle | escape }}">{{ block.settings.title | escape }}</option>{%- endfor -%}</select>
+    </label>
+    <label class="plan-addons__field">{{ 'webshop_tiers.choose' | t }}
+      <select name="webshop_niveau">{%- for tier in webshop_tiers -%}<option value="{{ tier.id }}">{{ 'webshop_tiers.option_label' | t: capacity: tier.capacity, price: tier.price }}</option>{%- endfor -%}</select>
+    </label>
+  </noscript>
+  <details><summary>{{ 'beta_enquiry.addons' | t }}</summary>
+    <fieldset><legend class="visually-hidden">{{ 'beta_enquiry.addons' | t }}</legend>
+      {%- for addon in beta_addons -%}
+        {%- assign label_key = 'beta_enquiry.' | append: addon.id -%}
+        <label class="plan-addons__row" data-addon-row>
+          <input type="checkbox" name="tilvalg" value="{{ addon.id }}" data-addon-amount="{{ addon.amount }}" data-addon-label="{{ label_key | t | escape }}">
+          <span>{{ label_key | t }}{% if addon.id == 'team' %}<noscript> ({{ 'beta_enquiry.booking_only' | t }})</noscript>{% endif %}</span>
+          <small>+{{ 'beta_enquiry.currency_amount' | t: amount: addon.amount }}{{ initial.interval | escape }}</small>
+        </label>
+      {%- endfor -%}
+    </fieldset>
+    <p class="plan-addons__note">{{ 'beta_enquiry.guide' | t }}</p>
+  </details>
+  <p data-addon-lines hidden><strong>{{ 'beta_enquiry.selected' | t }}</strong><span></span></p>
+  <noscript><button class="btn btn--primary" type="submit">{{ initial.button_label | escape }}</button></noscript>
+</form>

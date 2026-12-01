@@ -48,7 +48,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build:site -- --check
           npm run typecheck
-          npx vitest run tests/site-beta.test.mjs tests/site-seo.test.mjs tests/site-currency.test.mjs tests/plan-picker-tiers.test.mjs
+          npx vitest run tests/site-beta.test.mjs tests/beta-enquiry.test.mjs tests/site-seo.test.mjs tests/site-currency.test.mjs tests/plan-picker-tiers.test.mjs
 
       - name: Migrate preview D1 and deploy beta Worker
         env:
@@ -91,9 +91,21 @@ jobs:
                   assert.match(html, /<meta name="robots" content="noindex, nofollow"/, 'Missing beta robots metadata');
                   assert.match(html, /<html[^>]+lang="en"/, 'Homepage language is not English');
                   assert.ok(html.includes('beta-studio.js?v=' + version), 'Waiting for the deployed theme revision');
-                  for (const original of ['class="studio-stage"', 'class="studio-wordmark"', 'class="section studio-capabilities"', 'data-cookie ']) {
-                    assert.ok(html.includes(original), 'Missing original homepage component: ' + original);
+                  for (const component of ['class="studio-stage"', 'class="studio-wordmark"', 'class="section studio-capabilities"', 'data-cookie ', 'data-plan-addons', 'value="Testkunde"']) {
+                    assert.ok(html.includes(component), 'Missing homepage component: ' + component);
                   }
+                }),
+                check('/en/pages/eksempler', 'text/html', async response => {
+                  const html = await response.text();
+                  for (const concept of ['craft', 'salon', 'shop']) {
+                    assert.ok(html.includes('data-design-study="' + concept + '"'), 'Missing design notes for ' + concept);
+                  }
+                }),
+                check('/studio-runtime/home.css?v=' + version, 'text/css', async response => {
+                  assert.ok((await response.text()).includes('.plan-addons'), 'Missing the live homepage styles');
+                }),
+                check('/assets/beta-enquiry.js?v=' + version, 'text/javascript', async response => {
+                  assert.ok((await response.text()).includes('data-plan-addons'), 'Missing plan selection behavior');
                 }),
                 check('/demo/holm-tomrer/', 'text/html', async response => assert.match(await response.text(), /Holm Tømrer/, 'Unexpected demo document')),
                 check('/demo/_previews/holm-tomrer-960.jpg', 'image/jpeg', async response => {

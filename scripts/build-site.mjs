@@ -43,6 +43,13 @@ export function build() {
   // Display exchange rates are part of the cached HTML as well as the theme text.
   hash.update(fs.readFileSync(path.join(ROOT, 'src/site/currency.ts')));
   hash.update(fs.readFileSync(path.join(ROOT, 'src/site/webshop-tiers.ts')));
+  hash.update(fs.readFileSync(path.join(ROOT, 'src/site/enquiry-options.ts')));
+  // These assets share the theme's immutable URL version with the local CSS.
+  hash.update(fs.readFileSync(path.join(ROOT, 'scripts/build-beta.mjs')));
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  for (const dependency of ['gsap', 'lenis', 'esbuild']) {
+    hash.update(lock.packages['node_modules/' + dependency].integrity);
+  }
   const v = hash.digest('hex').slice(0, 12);
   return `// AUTOGENERERET af scripts/build-site.mjs – redigér site/theme og site/content.json i stedet.
 /* eslint-disable */

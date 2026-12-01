@@ -9,6 +9,9 @@
   Bruges inde i <figure class="concept">.
 {%- endcomment -%}
 {%- liquid
+  if beta_preview and page.handle == 'eksempler'
+    assign demo_language = 'da'
+  endif
   assign shot_version = ''
   case name
     when 'salon'
@@ -38,7 +41,7 @@
 -%}
 <div class="browser" data-concept="{{ name | default: 'craft' }}">
   <div class="browser__bar" aria-hidden="true"><span class="browser__url">veyro.dk{{ path }}</span></div>
-  <a class="browser__shot" href="{{ path }}" tabindex="-1">
+  <a class="browser__shot" href="{{ path }}"{% if demo_language %} hreflang="{{ demo_language }}"{% endif %} tabindex="-1">
     {%- capture preview_sizes -%}{% if wide %}(min-width: 1280px) 1152px, 100vw{% else %}(min-width: 990px) 58vw, 100vw{% endif %}{%- endcapture -%}
     <picture>
       {% render 'demo-sources', shot: shot, sizes: preview_sizes, mobile: true %}
@@ -50,5 +53,5 @@
 <figcaption class="concept__cap">
   <span class="badge">{{ 'public.fictional_concept_credit' | t }}</span>
   {%- if caption != blank -%}<span>{{ caption | escape }}</span>{%- endif -%}
-  <a class="arrow-link" href="{{ path }}">{{ 'public.open_demo' | t }}<span class="visually-hidden">: {{ title }}</span></a>
+  <a class="arrow-link" href="{{ path }}"{% if demo_language %} hreflang="{{ demo_language }}"{% endif %}>{{ 'public.open_demo' | t }}<span class="visually-hidden">: {{ title }}</span></a>
 </figcaption>

@@ -49,7 +49,8 @@
         assign full_title = full_title | append: ' – ' | append: current_tags | join: ', '
       endif
       if current_page != 1
-        assign full_title = full_title | append: ' – side ' | append: current_page
+        assign page_number = 'general.page_number' | t: number: current_page
+        assign full_title = full_title | append: ' – ' | append: page_number
       endif
     -%}
     <title>{{ full_title | escape }}</title>
@@ -64,25 +65,38 @@
     {{ 'manrope-latin-variable.woff2' | asset_url | preload_tag: as: 'font', type: 'font/woff2', crossorigin: 'anonymous' }}
 
     {%- render 'theme-styles' -%}
-    {{ 'base.css' | asset_url | stylesheet_tag }}
-    {{ 'motion.css' | asset_url | stylesheet_tag }}
-    {{ 'forms-dark.css' | asset_url | stylesheet_tag }}
-    {{ 'plan-picker.css' | asset_url | stylesheet_tag }}
-    {{ 'project-gallery.css' | asset_url | stylesheet_tag }}
-    {{ 'studio-capabilities.css' | asset_url | stylesheet_tag }}
-    {{ 'studio-depth.css' | asset_url | stylesheet_tag }}
-    {{ 'brand.css' | asset_url | stylesheet_tag }}
+    {%- liquid
+      assign bundled_home = false
+      if beta_preview and request.page_type == 'index' and settings.animations
+        assign bundled_home = true
+      endif
+    -%}
+    {%- if bundled_home -%}
+      {{ 'home.css' | studio_asset_url | stylesheet_tag }}
+    {%- else -%}
+      {{ 'base.css' | asset_url | stylesheet_tag }}
+      {{ 'motion.css' | asset_url | stylesheet_tag }}
+      {{ 'forms-dark.css' | asset_url | stylesheet_tag }}
+      {{ 'plan-picker.css' | asset_url | stylesheet_tag }}
+      {{ 'project-gallery.css' | asset_url | stylesheet_tag }}
+      {{ 'studio-capabilities.css' | asset_url | stylesheet_tag }}
+      {{ 'studio-depth.css' | asset_url | stylesheet_tag }}
+      {{ 'brand.css' | asset_url | stylesheet_tag }}
+      {%- if beta_preview and page.handle == 'eksempler' -%}
+        {{ 'concept-notes.css' | asset_url | stylesheet_tag }}
+      {%- endif -%}
+      {%- if request.page_type == 'index' -%}
+        {{ 'home-flow.css' | asset_url | stylesheet_tag }}
+        {%- if settings.animations -%}{{ 'entrance.css' | asset_url | stylesheet_tag }}{%- endif -%}
+      {%- elsif request.page_type == '404' -%}
+        {{ 'not-found.css' | asset_url | stylesheet_tag }}
+      {%- endif -%}
+    {%- endif -%}
     {%- if request.page_type == 'index' -%}
-      {{ 'home-flow.css' | asset_url | stylesheet_tag }}
       <script src="{{ 'home-flow.js' | asset_url }}" defer="defer"></script>
-    {%- endif -%}
-    {%- if request.page_type == '404' -%}
-      {{ 'not-found.css' | asset_url | stylesheet_tag }}
+      {%- if settings.animations -%}{% render 'entrance-bootstrap' %}{%- endif -%}
+    {%- elsif request.page_type == '404' -%}
       <script src="{{ 'not-found.js' | asset_url }}" defer="defer"></script>
-    {%- endif -%}
-    {%- if request.page_type == 'index' and settings.animations -%}
-      {{ 'entrance.css' | asset_url | stylesheet_tag }}
-      {% render 'entrance-bootstrap' %}
     {%- endif -%}
 
     <script>document.documentElement.className = document.documentElement.className.replace('no-js', 'js');</script>
@@ -96,15 +110,19 @@
     {%- endif -%}
     <script src="{{ 'motion.js' | asset_url }}" defer="defer"></script>
     <script src="{{ 'plan-picker.js' | asset_url }}" defer="defer"></script>
+    {%- if beta_preview -%}
+      {%- if request.page_type == 'index' or page.handle == 'priser' or page.handle == 'ydelser' or page.handle == 'kontakt' -%}
+        {%- unless bundled_home -%}{{ 'beta-enquiry.css' | asset_url | stylesheet_tag }}{%- endunless -%}
+        <script src="{{ 'beta-enquiry.js' | asset_url }}" defer></script>
+      {%- endif -%}
+    {%- endif -%}
     <script src="{{ 'project-gallery.js' | asset_url }}" defer="defer"></script>
     <script src="{{ 'interaction-audio.js' | asset_url }}" defer="defer"></script>
 
-    {%- if beta_preview and request.page_type == 'index' and settings.animations -%}
-      {{ 'beta-studio.css' | asset_url | stylesheet_tag }}
-      <link rel="stylesheet" href="/studio-runtime/lenis.css">
-      <script src="/studio-runtime/gsap.min.js" defer></script>
-      <script src="/studio-runtime/ScrollTrigger.min.js" defer></script>
-      <script src="/studio-runtime/lenis.min.js" defer></script>
+    {%- if bundled_home -%}
+      <script src="{{ 'gsap.min.js' | studio_asset_url }}" defer></script>
+      <script src="{{ 'ScrollTrigger.min.js' | studio_asset_url }}" defer></script>
+      <script src="{{ 'lenis.min.js' | studio_asset_url }}" defer></script>
       <script src="{{ 'beta-studio.js' | asset_url }}" defer></script>
     {%- endif -%}
 
@@ -114,6 +132,7 @@
   <body class="{% if beta_preview %}beta-preview {% endif %}template-{{ template.name | handle }}{% if template.suffix %} template-{{ template.name | handle }}--{{ template.suffix | handle }}{% endif %}{% if settings.animations %} has-motion{% endif %}">
     {%- if request.page_type == 'index' and settings.animations -%}{% render 'entrance' %}{%- endif -%}
     <a class="skip-link" href="#MainContent">{{ 'general.skip_to_content' | t }}</a>
+    {%- if beta_preview and settings.cookie_banner_enabled -%}{% render 'cookie-consent' %}{%- endif -%}
 
     {% sections 'header-group' %}
 
@@ -123,7 +142,7 @@
 
     {% sections 'footer-group' %}
 
-    {%- if settings.cookie_banner_enabled -%}
+    {%- if settings.cookie_banner_enabled and beta_preview != true -%}
       {% render 'cookie-consent' %}
     {%- endif -%}
 

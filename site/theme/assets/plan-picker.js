@@ -15,6 +15,7 @@
     const imports = summary.querySelector('[data-summary-import]');
     const link = summary.querySelector('[data-summary-link]');
     const status = summary.querySelector('[data-summary-status]');
+    const addons = picker.querySelector('[data-plan-addons]');
     const tierControls = new Map();
     const applyTier = (card, explicit = false) => {
       const control = tierControls.get(card);
@@ -52,11 +53,12 @@
       if (imports) { imports.textContent = card.dataset.planImport || ''; imports.hidden = !imports.textContent; }
       link.setAttribute('href', card.dataset.planLink);
       summary.dataset.plan = radio.dataset.planKey || radio.value;
-      if (announce && document.body?.matches('.beta-preview.has-motion:not(.effects-paused)') && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      if (announce && !addons && document.body?.matches('.beta-preview.has-motion:not(.effects-paused)') && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
         priceFeedback?.cancel();
         priceFeedback = total.animate([{ opacity: .78 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
       }
       if (announce && status) status.textContent = [(strings.planSelected || '').replace('{title}', card.dataset.planTitle).replace('{price}', card.dataset.planPrice), card.dataset.planCapacity].filter(Boolean).join(' ');
+      if (addons) picker.dispatchEvent(new CustomEvent('veyro:plan-selected', { detail: { card, announce } }));
     };
     cards.forEach(card => {
       const input = card.querySelector('[data-webshop-tier]');

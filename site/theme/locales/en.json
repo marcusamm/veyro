@@ -1,4 +1,43 @@
 {
+  "beta_enquiry": {
+    "addons": "Optional add-ons",
+    "language": "Extra language version",
+    "team": "Additional Booking team members",
+    "seo": "Ongoing SEO & content updates",
+    "booking_only": "Booking only",
+    "guide": "Monthly prices exclude VAT. Your quote confirms the total.",
+    "selected": "Selected add-ons",
+    "pilot": "Pilot customer",
+    "pilot_solution": "Pilot solution",
+    "nonbinding": "Taking part in the pilot is non-binding.",
+    "currency_amount": "EUR {{ amount }}",
+    "monthly_total": "Estimated monthly total"
+  },
+  "concept_notes": {
+    "summary": "Design choices for {{ name }}",
+    "challenge": "The challenge",
+    "solution": "The solution",
+    "palette": "Palette",
+    "paper": "Background",
+    "ink": "Text",
+    "accent": "Accent",
+    "type": "Typography",
+    "headings": "Headings",
+    "body": "Body text",
+    "both": "Headings and body text",
+    "craft": {
+      "challenge": "Homeowners need to find a project like theirs and understand the work that goes into it.",
+      "solution": "Visitors can filter projects by type. A terrace image shows how the house meets the garden, while window and roof drawings show how the parts fit together."
+    },
+    "salon": {
+      "challenge": "An appointment has to fit both the length of the treatment and the availability of the customer’s preferred stylist.",
+      "solution": "Customers pick a treatment and a stylist, or ask for the first available stylist. The calendar then offers times that fit the whole treatment."
+    },
+    "shop": {
+      "challenge": "The same mug comes in three glazes, each with its own stock level. Shoppers need to see which version they are adding to the basket.",
+      "solution": "Choosing a glaze updates the product image and stock information. The basket shows the chosen glaze alongside the quantity and price."
+    }
+  },
   "general": {
     "skip_to_content": "Skip to content",
     "home": "Home",
@@ -12,6 +51,7 @@
     "back_to_top": "Back to top",
     "new_window": "Opens in a new window",
     "illustration": "Illustration",
+    "page_number": "Page {{ number }}",
     "page_of": "Page {{ current }} of {{ total }}",
     "previous": "Previous",
     "next": "Next",
@@ -105,6 +145,8 @@
     "analytics_disclosure": "With your consent, we also use our own statistics cookies to understand visits, returning browsers, pages viewed, active time and approximate country and city. Visit records and the browser ID are kept for up to 90 days; the visit cookie expires after 30 minutes of inactivity. You can turn statistics off at any time in Cookie settings.",
     "analytics_privacy_signal": "Your browser has sent a privacy signal (GPC or Do Not Track). Statistics are therefore off, including if you select Accept all.",
     "save_error": "Your browser could not save your choice. Statistics and marketing are off on this page.",
+    "tiktok_privacy": "TikTok Privacy Policy",
+    "tiktok_cookies": "TikTok cookies",
     "tiktok_disclosure": "With marketing consent, we also use TikTok Pixel and Events API to measure advertising and build audiences. TikTok receives page-visit, browser and device information, IP address and cookie identifiers. Withdraw consent in Cookie settings. We do not send form fields or customer details to the pixel."
   },
   "products": {

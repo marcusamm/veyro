@@ -33,6 +33,7 @@
         <p class="plan-summary__price"><strong data-summary-price>{{ initial.price | escape }}</strong><span>{{ initial.interval | escape }}</span></p>
       </div>
       <dl class="plan-summary__terms"><div><dt>{{ 'public.setup' | t }}</dt><dd>{{ 'public.free' | t }}</dd></div><div><dt>{{ 'public.first_month' | t }}</dt><dd>{{ 'public.free' | t }}</dd></div><div><dt>{{ 'public.minimum_term' | t }}</dt><dd>{{ 'public.none' | t }}</dd></div></dl>
+      {%- if beta_preview and initial.status == 'available' -%}{% render 'beta-plan-addons', section: section, initial: initial %}{%- endif -%}
       <p class="plan-summary__total-label">{{ 'public.monthly_afterwards' | t }}</p>
       <p class="plan-summary__total"><strong data-summary-total>{{ initial.price | escape }}</strong><span>{{ initial.interval | escape }}</span></p>
       <p class="plan-summary__vat">{{ initial.vat | escape }}</p>

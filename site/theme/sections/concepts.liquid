@@ -20,6 +20,9 @@
               </ul>
             {%- endif -%}
             {%- if s.link_label != blank -%}<a class="arrow-link" href="{{ s.link }}">{{ s.link_label | escape }}</a>{%- endif -%}
+            {%- if beta_preview and page.handle == 'eksempler' -%}
+              {% render 'concept-notes', concept: s.concept %}
+            {%- endif -%}
           </div>
           <figure class="concept">
             {% render 'concept', name: s.concept, caption: s.caption %}

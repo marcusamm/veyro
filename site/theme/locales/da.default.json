@@ -1,4 +1,43 @@
 {
+  "beta_enquiry": {
+    "addons": "Valgfrie tilkøb",
+    "language": "Ekstra sprogversion",
+    "team": "Ekstra teammedlemmer i Booking",
+    "seo": "Løbende SEO og indholdsopdatering",
+    "booking_only": "Kun Booking",
+    "guide": "Tilkøb vises i hele kroner ud fra EUR-priserne. Den endelige pris aftales i tilbuddet.",
+    "selected": "Valgte tilkøb",
+    "pilot": "Testkunde",
+    "pilot_solution": "Pilotløsning",
+    "nonbinding": "Det er uforpligtende at være med i pilotforløbet.",
+    "currency_amount": "{{ amount }} kr.",
+    "monthly_total": "Vejledende månedspris"
+  },
+  "concept_notes": {
+    "summary": "Designvalg for {{ name }}",
+    "challenge": "Udfordringen",
+    "solution": "Løsningen",
+    "palette": "Farver",
+    "paper": "Baggrund",
+    "ink": "Tekst",
+    "accent": "Accent",
+    "type": "Typografi",
+    "headings": "Overskrifter",
+    "body": "Brødtekst",
+    "both": "Overskrifter og brødtekst",
+    "craft": {
+      "challenge": "Boligejere skal kunne finde et projekt, der ligner deres eget, og forstå håndværket bag det.",
+      "solution": "Projekterne kan filtreres efter opgavetype. Et terrassebillede viser forholdet mellem hus og have, mens tegninger af vinduer og tag viser konstruktionen tæt på."
+    },
+    "salon": {
+      "challenge": "En ledig tid afhænger både af behandlingens længde og af, hvilken frisør kunden ønsker.",
+      "solution": "Kunden vælger behandling og frisør eller beder om den første ledige. Kalenderen viser derefter tider med plads til hele behandlingen."
+    },
+    "shop": {
+      "challenge": "Det samme krus findes i tre glasurer med hver sin lagerbeholdning. Kunden skal kunne se, hvilken variant der kommer i kurven.",
+      "solution": "Når kunden vælger en glasur, skifter produktbilledet og lagerstatus. Kurven viser den valgte glasur sammen med antal og pris."
+    }
+  },
   "general": {
     "skip_to_content": "Gå til indhold",
     "home": "Forside",
@@ -12,6 +51,7 @@
     "back_to_top": "Til toppen",
     "new_window": "Åbner i et nyt vindue",
     "illustration": "Illustration",
+    "page_number": "Side {{ number }}",
     "page_of": "Side {{ current }} af {{ total }}",
     "previous": "Forrige",
     "next": "Næste",
@@ -105,6 +145,8 @@
     "analytics_disclosure": "Med dit samtykke bruger vi også vores egne statistikcookies til at forstå besøg, tilbagevendende browsere, viste sider, aktiv tid og omtrentligt land og by. Besøgsdata og browser-id gemmes i op til 90 dage; besøgets cookie udløber efter 30 minutters inaktivitet. Du kan altid slå statistik fra i Cookieindstillinger.",
     "analytics_privacy_signal": "Din browser har sendt et signal om ikke at blive sporet (GPC eller Do Not Track). Statistik er derfor slået fra, også hvis du vælger Accepter alle.",
     "save_error": "Browseren kunne ikke gemme dit valg. Statistik og markedsføring er slået fra på denne side.",
+    "tiktok_privacy": "TikToks privatlivspolitik",
+    "tiktok_cookies": "Cookies fra TikTok",
     "tiktok_disclosure": "Med dit samtykke til markedsføring bruger vi også TikTok Pixel og Events API til at måle annoncer og opbygge målgrupper. TikTok modtager oplysninger om sidebesøg, browser og enhed, IP-adresse og cookie-id’er. Du kan trække samtykket tilbage i Cookieindstillinger. Vi sender ikke formularfelter eller kundeoplysninger til pixlen."
   },
   "products": {

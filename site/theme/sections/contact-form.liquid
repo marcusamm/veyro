@@ -50,6 +50,10 @@
         {%- unless form.posted_successfully? -%}
           <div class="form__error-summary" role="alert" tabindex="-1" hidden data-error-summary></div>
           <input type="hidden" name="contact[Formular]" value="{{ section.settings.form_name | escape }}">
+          {%- if beta_preview -%}
+            <input type="hidden" name="contact[Tilvalg-id]" value="{{ form.addons | escape }}" data-enquiry-addons>
+            <input type="hidden" name="enquiry_note" value="{{ form.generated_note | escape }}" data-enquiry-note data-label="{{ 'beta_enquiry.selected' | t | escape }}" data-tier="{{ 'webshop_tiers.label' | t | escape }}" data-nonbinding="{{ 'beta_enquiry.nonbinding' | t | escape }}"{% for addon in beta_addons %}{% assign addon_key = 'beta_enquiry.' | append: addon.id %} data-{{ addon.id }}="{{ addon_key | t | escape }}"{% endfor %}>
+          {%- endif -%}
           <p class="form__legend small muted">{{ 'forms.required_legend' | t }}</p>
 
           <div class="form__grid">
@@ -60,7 +64,7 @@
             </div>
             <div class="field">
               <label for="{{ fid }}-company">{{ 'forms.fields.company' | t }} <span class="field__opt">({{ 'forms.optional' | t }})</span></label>
-              <input type="text" id="{{ fid }}-company" name="contact[Virksomhed]" autocomplete="organization" maxlength="120" placeholder="{{ 'forms.placeholders.company' | t }}">
+              <input type="text" id="{{ fid }}-company" name="contact[Virksomhed]" autocomplete="organization"{% if beta_preview and form.company %} value="{{ form.company | escape }}"{% endif %} maxlength="120" placeholder="{{ 'forms.placeholders.company' | t }}">
             </div>
             <div class="field">
               <label for="{{ fid }}-email">{{ 'forms.fields.email' | t }} <span class="req" aria-hidden="true">*</span></label>
@@ -69,7 +73,7 @@
             </div>
             <div class="field">
               <label for="{{ fid }}-url">{{ 'forms.fields.store_url' | t }} <span class="field__opt">({{ 'forms.optional' | t }})</span></label>
-              <input type="text" id="{{ fid }}-url" name="contact[Hjemmeside]" autocomplete="url" inputmode="url" spellcheck="false" autocapitalize="off" maxlength="200" placeholder="{{ 'forms.placeholders.store_url' | t }}" data-type="url" data-label="{{ 'forms.fields.store_url' | t }}" aria-describedby="{{ fid }}-url-error">
+              <input type="text" id="{{ fid }}-url" name="contact[Hjemmeside]" autocomplete="url"{% if beta_preview and form.website %} value="{{ form.website | escape }}"{% endif %} inputmode="url" spellcheck="false" autocapitalize="off" maxlength="200" placeholder="{{ 'forms.placeholders.store_url' | t }}" data-type="url" data-label="{{ 'forms.fields.store_url' | t }}" aria-describedby="{{ fid }}-url-error">
               <p class="field__error" id="{{ fid }}-url-error" hidden></p>
             </div>
             <div class="field field--full">
@@ -81,11 +85,23 @@
                     {%- assign option = s | strip -%}
                     {%- if option != blank -%}<option value="{{ option | escape }}" data-key="{{ option | handle }}"{% if form.service == option %} selected{% endif %}>{{ option | content_t | escape }}</option>{%- endif -%}
                   {%- endfor -%}
+                  {%- if beta_preview -%}<option value="Testkunde" data-key="testkunde"{% if form.service == 'Testkunde' %} selected{% endif %}>{{ 'beta_enquiry.pilot' | t }}</option>{%- endif -%}
                 </select>
                 {% render 'icon', name: 'arrow-down', size: 18 %}
               </div>
               <p class="field__error" id="{{ fid }}-service-error" hidden></p>
             </div>
+            {%- if beta_preview -%}
+              <div class="field field--full" data-pilot-choice>
+                <label for="{{ fid }}-pilot">{{ 'beta_enquiry.pilot_solution' | t }}</label>
+                <div class="select"><select id="{{ fid }}-pilot" aria-describedby="{{ fid }}-pilot-note" name="contact[Pilotløsning]">
+                  <option value="">{{ 'forms.choose' | t }}</option>
+                  <option value="drift"{% if form.pilot == 'drift' %} selected{% endif %}>{{ 'Drift' | content_t | escape }}</option>
+                  <option value="alt-inkl"{% if form.pilot == 'alt-inkl' %} selected{% endif %}>{{ 'Alt inkl.' | content_t | escape }}</option>
+                </select>{% render 'icon', name: 'arrow-down', size: 18 %}</div>
+                <p class="small muted" id="{{ fid }}-pilot-note">{{ 'beta_enquiry.nonbinding' | t }}</p>
+              </div>
+            {%- endif -%}
             <div class="field field--full" data-webshop-enquiry>
               <label for="{{ fid }}-webshop-tier">{{ 'webshop_tiers.label' | t }}</label>
               <div class="select">
@@ -107,7 +123,7 @@
             </div>
           </div>
 
-          {% render 'form-consent', id: fid %}
+          {% render 'form-consent', id: fid, consent: form.consent %}
 
           <div class="form__footer">
             <button class="btn btn--primary btn--lg" type="submit" data-submit>
