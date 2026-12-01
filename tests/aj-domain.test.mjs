@@ -3,10 +3,9 @@ import worker from '../src/index';
 import { isAjRequest } from '../src/aj/app';
 import { ajOrigin, manageLink } from '../src/aj/store';
 
-const workshop = 'https://aj-auto-slagelse.dk';
+const domains = ['aj-auto-slagelse.dk', 'ajauto-slagelse.dk'];
 const legacy = 'https://aj.veyro.dk';
-const www = 'https://www.aj-auto-slagelse.dk';
-const insecureWorkshop = 'http://aj-auto-slagelse.dk';
+const bookingOrigins = [...domains.map(domain => 'https://' + domain), legacy];
 
 function request(origin, path, options = {}, env = {}) {
   return worker.fetch(new Request(origin + path, options), env, { waitUntil() {} });
@@ -14,15 +13,17 @@ function request(origin, path, options = {}, env = {}) {
 
 describe('AJ Auto workshop domains', () => {
   it('dispatches only the exact allowed hosts to the workshop', () => {
-    for (const origin of [workshop, www, legacy]) {
+    for (const origin of [...bookingOrigins, ...domains.map(domain => 'https://www.' + domain)]) {
       expect(isAjRequest(new Request(origin), {}), origin).toBe(true);
     }
-    for (const origin of ['https://aj-auto-slagelse.dk.example.test', 'https://shop.aj-auto-slagelse.dk', 'https://kunde.veyro.dk']) {
-      expect(isAjRequest(new Request(origin, { headers: { 'X-Forwarded-Host': 'aj-auto-slagelse.dk' } }), {}), origin).toBe(false);
+    for (const domain of domains) {
+      for (const origin of [`https://${domain}.example.test`, `https://shop.${domain}`, 'https://kunde.veyro.dk']) {
+        expect(isAjRequest(new Request(origin, { headers: { 'X-Forwarded-Host': domain } }), {}), origin).toBe(false);
+      }
     }
   });
 
-  it.each([workshop, legacy])('keeps booking, admin and discovery on %s', async origin => {
+  it.each(bookingOrigins)('keeps booking, admin and discovery on %s', async origin => {
     const response = await request(origin, '/booking');
     expect(response.status).toBe(200);
     expect(response.headers.get('location')).toBeNull();
@@ -44,12 +45,14 @@ describe('AJ Auto workshop domains', () => {
     expect(manageLink(ajOrigin({}, origin), 'sample-token')).toBe(origin + '/booking/aftale#token=sample-token');
   });
 
-  it.each([www, insecureWorkshop])('redirects reads on %s to the HTTPS apex without losing the deep link', async origin => {
+  it.each(domains)('redirects reads to the matching HTTPS apex for %s without losing the deep link', async domain => {
     const path = '/booking/aftale?source=website&next=https%3A%2F%2Fexample.test';
-    for (const method of ['GET', 'HEAD']) {
-      const response = await request(origin, path, { method, headers: { 'X-Forwarded-Host': 'elsewhere.example.test' } });
-      expect(response.status, method).toBe(308);
-      expect(response.headers.get('location'), method).toBe(workshop + path);
+    for (const origin of [`http://${domain}`, `https://www.${domain}`, `http://www.${domain}`]) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await request(origin, path, { method, headers: { 'X-Forwarded-Host': 'elsewhere.example.test' } });
+        expect(response.status, method).toBe(308);
+        expect(response.headers.get('location'), method).toBe('https://' + domain + path);
+      }
     }
   });
 
@@ -58,13 +61,19 @@ describe('AJ Auto workshop domains', () => {
     const post = (target, origin) => request(target, path, {
       method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{}',
     });
-    for (const [target, origin] of [[workshop, legacy], [legacy, workshop], [www, www], [insecureWorkshop, insecureWorkshop]]) {
-      const denied = await post(target, origin);
-      expect(denied.status).toBe(403);
-      expect(denied.headers.get('location')).toBeNull();
-      expect(denied.headers.get('set-cookie')).toBeNull();
+    for (const domain of domains) {
+      const apex = 'https://' + domain;
+      const www = 'https://www.' + domain;
+      const http = 'http://' + domain;
+      const otherOrigins = bookingOrigins.filter(origin => origin !== apex);
+      for (const [target, origin] of [...otherOrigins.map(origin => [apex, origin]), [legacy, apex], [www, www], [http, http]]) {
+        const denied = await post(target, origin);
+        expect(denied.status).toBe(403);
+        expect(denied.headers.get('location')).toBeNull();
+        expect(denied.headers.get('set-cookie')).toBeNull();
+      }
     }
-    for (const origin of [workshop, legacy]) {
+    for (const origin of bookingOrigins) {
       const allowed = await post(origin, origin);
       expect(allowed.status).toBe(200);
       expect(await allowed.json()).toEqual({ ok: true });

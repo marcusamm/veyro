@@ -8,7 +8,7 @@ import { formValidation } from './form-validation';
 import { css } from './styles';
 import { shell, home, services, about, booking, contact, manage } from './views';
 import { carListPath, carIndex, carDetail, publishedCars, publishedCar, publishedPhoto } from './cars';
-import { legacyAjOrigin, primaryAjHost, primaryAjOrigin, publicAjOrigin, wwwAjHost } from './hosts';
+import { isWorkshopApex, legacyAjOrigin, publicAjOrigin } from './hosts';
 
 export function isAjRequest(req: Request, env: Env): boolean {
   const host = new URL(req.url).hostname.toLowerCase();
@@ -26,17 +26,17 @@ app.use('*', async (c, next) => {
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   c.header('Cache-Control', 'no-store');
   const url = new URL(c.req.url);
-  if (url.protocol === 'https:') c.header('Strict-Transport-Security', url.hostname === primaryAjHost ? 'max-age=31536000' : 'max-age=31536000; includeSubDomains');
+  if (url.protocol === 'https:') c.header('Strict-Transport-Security', isWorkshopApex(url.hostname) ? 'max-age=31536000' : 'max-age=31536000; includeSubDomains');
   if (c.req.path.startsWith('/api') || c.req.path.startsWith('/admin') || c.req.path.startsWith('/booking/aftale') || !publicAjOrigin(url.hostname)) c.header('X-Robots-Tag', 'noindex, nofollow');
 });
 app.use('*', async (c, next) => {
   const url = new URL(c.req.url);
-  const insecureApex = url.hostname === primaryAjHost && url.protocol === 'http:';
-  if (url.hostname !== wwwAjHost && !insecureApex) return next();
+  const origin = publicAjOrigin(url.hostname);
+  if (!origin || origin === legacyAjOrigin || (url.protocol === 'https:' && isWorkshopApex(url.hostname))) return next();
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') {
-    return c.json({ error: `Åbn ${primaryAjOrigin}, og prøv igen.` }, 403);
+    return c.json({ error: `Åbn ${origin}, og prøv igen.` }, 403);
   }
-  return c.redirect(primaryAjOrigin + url.pathname + url.search, 308);
+  return c.redirect(origin + url.pathname + url.search, 308);
 });
 app.get('/healthz', c => c.text('ok'));
 app.get('/aj.css', c => c.body(css, 200, { 'Content-Type': 'text/css; charset=utf-8' }));

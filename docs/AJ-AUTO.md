@@ -1,6 +1,6 @@
 # AJ Auto · hjemmeside og booking
 
-AJ Auto bruger Veyros eksisterende Worker, Hono, D1 og Resend. Hjemmesiden på `aj.veyro.dk` og kundedomænet `aj-auto-slagelse.dk` bruger samme kalender, aftaler og administration. Værkstedets data ligger i `aj_*`-tabellerne. Efter aktivering i Cloudflare viderestiller `www.aj-auto-slagelse.dk` til hoveddomænet.
+AJ Auto bruger Veyros eksisterende Worker, Hono, D1 og Resend. Kundedomænet `ajauto-slagelse.dk` deler hjemmeside, kalender, aftaler og administration med `aj.veyro.dk` og `aj-auto-slagelse.dk`. Værkstedets data ligger i `aj_*`-tabellerne. Begge `www`-adresser viderestiller til deres eget hoveddomæne.
 
 ## Leverance
 
@@ -52,7 +52,7 @@ Ved lokal drift sættes `AJ_HOSTS=127.0.0.1,localhost`; fjern custom-domain-rout
 
 ## Udgivelse
 
-Efter en vellykket `Deploy kundepanel` fra `main` klargør det selvstændige workflow `Klargør AJ Autos webdomæne` to Worker-ruter til hoveddomænet og `www`. Det kan også køres manuelt fra `main`. Efter navneserverskift og udstedelse af HTTPS-certifikatet kontrolleres forsiden, `/booking` og viderestillingen fra `www`. Eksisterende aftalelinks på `aj.veyro.dk` virker under skiftet.
+Ruterne for `ajauto-slagelse.dk` og `www.ajauto-slagelse.dk` udgives med produktions-Workeren via `wrangler.toml`. Begge navne bruger proxiede webposter i Cloudflare-zonen `ajauto-slagelse.dk`. Efter en vellykket `Deploy kundepanel` fra `main` vedligeholder workflowet `Klargør AJ Autos webdomæne` separat de to ruter for `aj-auto-slagelse.dk` med bindestreg efter `aj`. Efter navneserverskift og udstedelse af HTTPS-certifikatet kontrolleres forsiden, `/booking` og viderestillingen fra `www`. Eksisterende aftalelinks på `aj.veyro.dk` virker under skiftet.
 
 Begge AJ-workflows kan bruge GitHub-hemmeligheden `AJ_AUTO_DNS_API_TOKEN` med Cloudflare-rettigheden **Zone → DNS → Edit** begrænset til `aj-auto-slagelse.dk`. Uden den bruges `CLOUDFLARE_API_TOKEN` også til DNS. Det fælles token læser zonen og Worker-domænerne og skal have **Zone → Workers Routes → Edit** for at oprette de to ruter.
 
