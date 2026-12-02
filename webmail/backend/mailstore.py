@@ -101,7 +101,8 @@ class ExternalProvider:
 # Presets never derive a host from the supplied account address.
 EXTERNAL_PROVIDERS = {
     "google": ExternalProvider("imap.gmail.com", "smtp.gmail.com", 465, True),
-    "microsoft": ExternalProvider("outlook.office365.com", "smtp.office365.com", 587, True),
+    # Exchange administrators can disable automatic Sent copies per mailbox.
+    "microsoft": ExternalProvider("outlook.office365.com", "smtp.office365.com", 587),
     "icloud": ExternalProvider("imap.mail.me.com", "smtp.mail.me.com", 587),
     "yahoo": ExternalProvider("imap.mail.yahoo.com", "smtp.mail.yahoo.com", 465),
     "fastmail": ExternalProvider("imap.fastmail.com", "smtp.fastmail.com", 465),

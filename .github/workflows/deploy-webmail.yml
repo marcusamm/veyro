@@ -80,7 +80,8 @@ jobs:
             '
       - name: Installer værktøj til forseglede OAuth-registreringer
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: python -m pip install --only-binary=:all: PyNaCl==1.6.2
+        run: |
+          python -m pip install --only-binary=:all: PyNaCl==1.6.2
       - name: Opdater valgfrie OAuth-registreringer for webmail
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: python -I webmail/sync-oauth-secrets.py

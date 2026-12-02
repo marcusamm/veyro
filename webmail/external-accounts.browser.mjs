@@ -51,7 +51,10 @@ async function fixture(t, engine = chromium) {
       {id:'all',name:'[Gmail]/Alle mails',role:'all',canMove:false},
       {id:'sent',name:'[Gmail]/Sendte mails',role:'sent',canMove:false},
     ] : [{id:'inbox',name:'INBOX',role:'inbox',unread:1},{id:'archive',name:'Archive',role:'archive'}]});
-    if (path === 'messages') return json({messages:[item], nextCursor:null});
+    if (path === 'messages') {
+      const sent = url.searchParams.get('folder') === 'sent';
+      return json({messages:[sent ? {...item, folder:'sent',from:external,to:'Modtager <recipient@example.test>'} : item], nextCursor:null});
+    }
     if (path === 'messages/7.3') return json({...item,text:'Ekstern læsevisning',attachments:[{id:'2',name:'bilag.txt',size:3}]});
     if (path === 'messages/7.3/action') return json({ok:true});
     if (path === 'send') return json({sent:true,savedCopy:true});
@@ -120,6 +123,16 @@ test('Gmail fallback from a signed-out browser opens an isolated mailbox with sc
   assert.equal(new URL(page.url()).pathname,'/');
   await page.locator('#account-toggle').click();
   assert.equal(await page.locator('#account-slots').getByRole('link',{name:external,exact:true}).getAttribute('href'),root);
+});
+
+test('a localized provider Sent folder shows the recipient in the external slot', async t => {
+  const {page, state, requests} = await fixture(t);
+  state.externalPath = '/e/' + 'a'.repeat(32) + '/';
+  state.signedIn = true;
+  await page.goto(origin+state.externalPath);
+  await page.getByRole('button',{name:'Sendt',exact:true}).click();
+  await page.getByText('Til Modtager',{exact:true}).waitFor();
+  assert.equal(requests.filter(r=>r.path === 'messages').at(-1).root,state.externalPath);
 });
 
 test('Google OAuth starts at the selected external slot and sends the browser directly to Google', async t => {

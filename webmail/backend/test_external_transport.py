@@ -75,6 +75,7 @@ class ExternalTransport(unittest.TestCase):
                 factory.reset_mock()
 
     def test_oauth_uses_bearer_exchange_and_completes_error_challenge_without_token(self):
+        self.imap.search.return_value = [366]  # Exchange already saved its SMTP copy.
         for provider, address, host in [("google", self.address, "smtp.gmail.com"),
                                         ("microsoft", "user@outlook.com", "smtp-mail.outlook.com"),
                                         ("microsoft", "user@tenant.example", "smtp.office365.com")]:
@@ -95,6 +96,13 @@ class ExternalTransport(unittest.TestCase):
                 self.assertEqual(smtp_response(b'{"status":"401"}'), "")
                 factory.return_value.login.assert_not_called()
                 self.imap.append.assert_not_called()
+
+    def test_exchange_mailbox_without_automatic_smtp_copy_adds_one_sent_message(self):
+        mail.external_send(self.imap, "microsoft", self.address, self.password, self.message, self.folders, oauth=True)
+        raw = self.smtps.return_value.sendmail.call_args.args[2]
+        message_id = str(BytesParser(policy=email.policy.default).parsebytes(raw)["Message-ID"])
+        self.imap.search.assert_called_once_with(["UID", "271:*", "HEADER", "Message-ID", message_id])
+        self.imap.append.assert_called_once_with("Sendt", raw, flags=[b"\\Seen"])
 
     def test_invalid_provider_mode_and_credentials_fail_before_a_connection(self):
         for provider, address, credential, oauth in [
