@@ -22,7 +22,7 @@ async function request(path, data) {
     options.headers = {'Content-Type': 'application/json', 'X-CSRF-Token': csrf};
     options.body = JSON.stringify(data);
   }
-  const response = await fetch('/api/' + path, options);
+  const response = await fetch('api/' + path, options);
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
     const err = new Error(json.error || 'Vi kunne ikke hente et svar fra mailserveren.');

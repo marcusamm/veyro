@@ -453,3 +453,108 @@ describe('Veyro Mail gateway', () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(data);
   });
 });
+
+describe('Browser mailbox sessions', () => {
+  const name = '__Host-veyro_session';
+  const slot = 'ad'.repeat(16);
+  const other = 'bc'.repeat(16);
+  const prefix = '/u/' + slot;
+  const accountCookie = name + '_' + slot;
+  const cookies = [name + '_' + other + '=third-token', name + '=primary-token', accountCookie + '=secondary-token'].join('; ');
+
+  it('lists only public slots for present valid cookies without an origin call', async () => {
+    const { fetch } = setup();
+    const backend = mockBackend();
+    const path = '/api/browser-accounts';
+    const extra = ['unrelated=secret', name + '_unknown=no', name + '_' + '1'.repeat(32) + '=',
+      name + '_' + 'F'.repeat(32) + '=ignored', name + '_' + '5'.repeat(32) + '=a+b'];
+    const response = await fetch(path, {headers:{Cookie:[cookies, ...extra].join('; ')}});
+    expect(await response.json()).toEqual({slots:['default', slot, other]});
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(response.headers.has('Set-Cookie')).toBe(false);
+    expect(await (await fetch(path)).json()).toEqual({slots:[]});
+    expect(await (await fetch(path, {headers:{Cookie:accountCookie + '=secondary'}})).json()).toEqual({slots:[slot]});
+    expect((await fetch(path, {method:'POST'})).status).toBe(405);
+    expect((await setup({WEBMAIL_ENABLED:'0'}).fetch(path)).status).toBe(503);
+    expect(backend).not.toHaveBeenCalled();
+  });
+
+  it('uses only the selected account for session probes, downloads, team and administration', async () => {
+    const {fetch, assets} = setup();
+    const backend = vi.fn(async (url, init) => {
+      const session = init.headers.get('Cookie');
+      if (!session) return Response.json({error:'login'}, {status:401});
+      if (url.includes('/attachments/') || url.endsWith('/download')) return new Response('file', {headers:{'Content-Disposition':'attachment; filename="fixture"'}});
+      return Response.json({canManageOrganizations:session === name + '=primary-token'});
+    });
+    vi.stubGlobal('fetch', backend);
+    const headers = {Cookie:cookies, 'CF-Connecting-IP':'192.0.2.9'};
+    for (const path of ['/api/session', '/api/messages', '/api/team/bootstrap', '/api/admin/organizations',
+      '/api/messages/1.2/attachments/1', '/api/team/files/12345678-1234-1234-1234-123456789abc/download']) {
+      const response = await fetch(prefix + path, {headers});
+      expect(response.status).toBe(200);
+      expect(backend.mock.lastCall[0]).toBe(backendOrigin + '/webmail-api' + path);
+      expect(backend.mock.lastCall[1].headers.get('Cookie')).toBe(name + '=secondary-token');
+      expect(backend.mock.lastCall[1].headers.get('X-Veyro-Client-IP')).toBe('192.0.2.9');
+      if (path.includes('/attachments/') || path.endsWith('/download')) expect(response.headers.get('Content-Disposition')).toContain('attachment;');
+    }
+    const denied = await fetch(prefix + '/administration', {headers});
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).toContain('href="' + prefix + '/"');
+    expect(backend.mock.lastCall[1].headers.get('Cookie')).toBe(name + '=secondary-token');
+    expect((await fetch('/administration', {headers})).status).toBe(200);
+    expect(backend.mock.lastCall[1].headers.get('Cookie')).toBe(name + '=primary-token');
+    for (const [view, cookie] of [[prefix, name + '=primary-token; ' + name + '_' + other + '=third-token'], ['', accountCookie + '=secondary-token']]) {
+      expect((await fetch(view + '/api/session', {headers:{Cookie:cookie}})).status).toBe(401);
+      expect(backend.mock.lastCall[1].headers.has('Cookie')).toBe(false);
+    }
+    for (const [path, file] of [['/', '/inbox.html'], ['/team','/team.html'], ['/ai','/ai.html'], ['/ai/authorize?state=xyz','/ai.html'], ['/ai/om','/ai-about.html']]) {
+      expect((await fetch(prefix + path, {headers})).status).toBe(200);
+      const req = assets.mock.lastCall[0];
+      expect(new URL(req.url).pathname).toBe(file);
+      expect(req.headers.has('Cookie')).toBe(false);
+    }
+  });
+
+  it('creates, rotates and expires only the current cookie and preserves login throttling', async () => {
+    const {fetch} = setup();
+    const attrs = '; Expires=Sun, 27 Dec 2026 12:00:00 GMT; Max-Age=2592000; Secure; HttpOnly; Path=/; SameSite=Lax';
+    const expired = '; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Secure; HttpOnly; Path=/; SameSite=Lax';
+    const headers = {Cookie:cookies, Origin:publicOrigin, 'Content-Type':'application/json', 'X-CSRF-Token':csrfToken, 'CF-Connecting-IP':'198.51.100.17'};
+    for (const [path, value] of [['/api/login','rotated-token'+attrs], ['/api/logout', expired], ['/api/password', expired]]) {
+      const reply = new Headers();
+      reply.append('Set-Cookie', name + '_' + other + '=unexpected' + attrs);
+      reply.append('Set-Cookie', name + '=' + value);
+      reply.append('Set-Cookie', 'unrelated=ignored; Secure; Path=/');
+      const backend = mockBackend(Response.json({ok:true}, {headers:reply}));
+      const result = await fetch(prefix + path, {method:'POST', headers, body:'{}'});
+      expect(result.headers.getSetCookie()).toEqual([accountCookie + '=' + value]);
+      expect(backend.mock.lastCall[0]).toBe(backendOrigin + '/webmail-api' + path);
+      expect(backend.mock.lastCall[1].headers.get('Cookie')).toBe(name + '=secondary-token');
+      expect(backend.mock.lastCall[1].headers.get('X-Veyro-Client-IP')).toBe('198.51.100.17');
+    }
+    const limited = mockBackend(Response.json({error:'wait'}, {status:429, headers:{'Retry-After':'60', 'Set-Cookie':name + '=bad; Domain=veyro.dk; Path=/; Secure'}}));
+    const result = await fetch(prefix + '/api/login', {method:'POST', headers:{...headers,Cookie:name + '=primary-token'}, body:'{}'});
+    expect(limited.mock.lastCall[1].headers.has('Cookie')).toBe(false);
+    expect(result.status).toBe(429);
+    expect(result.headers.get('Retry-After')).toBe('60');
+    expect(result.headers.has('Set-Cookie')).toBe(false);
+  });
+
+  it('keeps protocols, shared assets and unknown paths out of account scopes', async () => {
+    const {fetch, assets} = setup();
+    const backend = mockBackend();
+    for (const path of ['/mcp','/ai/register','/ai/token','/ai/revoke-token','/.well-known/oauth-authorization-server',
+      '/.well-known/oauth-protected-resource/mcp','/api/browser-accounts','/download','/message-frame','/inbox.js','/ai.js','/api/unknown','/SOGo/']) {
+      for (const method of ['GET','POST']) expect((await fetch(prefix + path, {method})).status).toBe(404);
+    }
+    for (const id of [slot.toUpperCase(), slot.slice(1), slot+'1', 'default', slot+'%2fother']) {
+      expect((await fetch('/u/' + id + '/api/session')).status).toBe(404);
+    }
+    for (const path of ['/', '/team','/administration','/api/session','/api/ai/connections','/ai/authorize']) {
+      expect((await setup({WEBMAIL_ENABLED:'0'}).fetch(prefix + path)).status).toBe(503);
+    }
+    expect(backend).not.toHaveBeenCalled();
+    expect(assets).not.toHaveBeenCalled();
+  });
+});

@@ -7,14 +7,18 @@
   <script src="/ai.js" defer></script>
 </head>
 <body>
-  <header><a class="brand" href="/"><img src="/favicon.svg" alt="">Veyro <span>Mail</span></a><a href="/">Til indbakken</a></header>
+  <header><a class="brand" href="./" data-inbox><img src="/favicon.svg" alt="">Veyro <span>Mail</span></a><a href="./" data-inbox>Til indbakken</a></header>
   <main>
     <h1 id="title">AI-forbindelser</h1>
     <p id="status" role="status">Henter forbindelser …</p>
+    <details id="choose-mailbox" hidden>
+      <summary>Vælg en anden postkasse</summary>
+      <ul id="other-mailboxes"></ul>
+    </details>
     <section id="login" hidden>
       <p>Åbn Veyro Mail, log ind og vend tilbage til denne fane.</p>
-      <p><a href="/ai/om">Sådan bruger du Veyro Mail med ChatGPT</a></p>
-      <a class="button" href="/" target="_blank" rel="noopener">Log ind i Veyro Mail</a>
+      <p><a href="ai/om" id="about-link">Sådan bruger du Veyro Mail med ChatGPT</a></p>
+      <a class="button" href="./" data-inbox target="_blank" rel="noopener">Log ind i Veyro Mail</a>
       <button id="retry" type="button">Jeg er logget ind</button>
     </section>
     <section id="links" hidden>

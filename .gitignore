@@ -5,6 +5,9 @@ node_modules/
 !.dev.vars.example
 .env
 .env.*
+client_secret*.json
+VEYRO_*_WEB_OAUTH*.json
+*-web-oauth*.json
 dist/
 coverage/
 test-results/

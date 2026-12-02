@@ -2,6 +2,14 @@
 
 På `mail.veyro.dk` udgiver Cloudflare Veyros brugerflade og formidler kald til postkassen. Browseren indlæser HTML, CSS og JavaScript fra samme domæne. Mailcow på VPS’en opbevarer mailen og håndterer IMAP og SMTP.
 
+## Flere postkasser i browseren
+
+Vælg kontomenuen øverst i indbakken og **Tilføj postkasse**. Du kan vælge en Veyro-postkasse, Gmail/Google Workspace, Outlook/Microsoft 365 eller en anden udbyder. Hver postkasse har sin egen webadresse og kan åbnes i sin egen fane. Afsender, vedhæftninger og logout følger den valgte konto. Virksomhedens team, administration og AI er knyttet til Veyro-postkassen.
+
+For iCloud, Yahoo og Fastmail bruges udbyderens appadgangskode. One.com bruger postkassens adgangskode. Andre udbydere kan forbindes med deres offentlige IMAP-server på port 993 og SMTP på 465 (TLS) eller 587 (STARTTLS), hvis udbyderen tillader login med adgangskode. Google- og Microsoft-knapperne følger de webklienter, som Veyro har aktiveret. Nogle arbejds- og skolekonti kræver også godkendelse fra organisationens administrator.
+
+De eksterne forbindelser går gennem Veyros mailserver. **Forbliv logget ind** gemmer login krypteret på serveren i op til 30 dage. Browseren får en sikker sessionscookie for den enkelte konto.
+
 ## Udgiv webmailen
 
 1. Installér filerne fra `backend/` i den administratorbeskyttede mappe `/etc/veyro-webmail-api` på mailserveren. Kør `sh stage.sh` dér. API'et lytter på `127.0.0.1:18082`.

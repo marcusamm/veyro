@@ -13,7 +13,7 @@
 </head>
 <body class="entry">
   <header class="appbar">
-    <a class="brand" href="/" aria-label="Veyro Mail, startside"><img src="/favicon.svg" width="34" height="34" alt=""><span>Veyro <b>Mail</b></span></a>
+    <a class="brand" href="./" aria-label="Veyro Mail, startside"><img src="/favicon.svg" width="34" height="34" alt=""><span>Veyro <b>Mail</b></span></a>
     <nav class="app-links" aria-label="Veyro Mail">
       <a class="app-tab" href="/download">Hent appen</a>
       <a class="entry-home" href="https://veyro.dk/" aria-label="Veyros hjemmeside">Veyro.dk</a>
@@ -21,12 +21,18 @@
     <details id="account" class="account" hidden>
       <summary id="account-toggle"><span class="visually-hidden">Kontomenu for </span><span class="account-address" id="address"></span><span class="glyph" data-icon="down" aria-hidden="true"></span></summary>
       <div class="account-actions">
-        <a href="/team#chat">Virksomhedschat</a>
-        <a href="/team#intranet">Intranet og dokumenter</a>
+        <section class="mailbox-switcher" aria-label="Dine postkasser">
+          <h2>Dine postkasser</h2>
+          <div id="account-slots" class="mailbox-slots"></div>
+          <p id="account-slots-status" class="slot-status" role="status" hidden></p>
+          <button type="button" id="add-mailbox" class="add-mailbox" aria-haspopup="dialog"><span class="glyph" data-icon="plus" aria-hidden="true"></span>Tilføj postkasse</button>
+        </section>
+        <a data-mailbox-page href="team#chat">Virksomhedschat</a>
+        <a data-mailbox-page href="team#intranet">Intranet og dokumenter</a>
         <button type="button" id="open-password">Skift adgangskode</button>
         <button type="button" id="open-recovery-settings">Gendannelsesmail</button>
-        <a href="/ai">AI-forbindelser</a>
-        <a href="/administration" id="open-administration" hidden>Mailadministration</a>
+        <a data-mailbox-page href="ai">AI-forbindelser</a>
+        <a data-mailbox-page href="administration" id="open-administration" hidden>Mailadministration</a>
         <button type="button" id="sign-out">Log ud</button>
       </div>
     </details>
@@ -36,7 +42,7 @@
     <div class="entry-desk">
       <section class="entry-fields" aria-labelledby="entry-title">
         <h1 id="entry-title">Veyro Mail<span aria-hidden="true">.</span></h1>
-        <p class="entry-lead">Log ind med din Veyro-mailadresse for at læse og sende mail.</p>
+        <p class="entry-lead" id="entry-lead">Log ind med din Veyro-mailadresse for at læse og sende mail.</p>
         <div id="connecting"><p id="connection-status" role="status">Henter din postkasse …</p><button type="button" id="connect-again" class="secondary" hidden>Prøv igen</button></div>
         <form id="login" method="post" hidden>
           <p id="login-status" class="account-note" role="status" hidden></p>
@@ -49,6 +55,49 @@
           <p id="login-error" class="error" role="alert" hidden></p>
           <button id="login-submit" type="submit" class="primary">Log ind</button>
         </form>
+        <form id="external-login" class="account-form" method="post" hidden>
+          <label for="provider">Mailudbyder</label>
+          <select id="provider" required>
+            <option value="">Vælg mailudbyder</option><option value="google">Gmail / Google Workspace</option>
+            <option value="microsoft">Outlook / Microsoft 365</option><option value="icloud">iCloud Mail</option>
+            <option value="yahoo">Yahoo Mail</option><option value="fastmail">Fastmail</option><option value="onecom">one.com</option><option value="custom">Anden IMAP/SMTP-udbyder</option>
+          </select>
+          <div id="external-options" hidden>
+            <p id="external-provider-status" class="account-note" role="status" hidden></p>
+            <div id="external-address-field" hidden>
+              <label for="external-email">E-mailadresse hos udbyderen</label>
+              <input id="external-email" type="email" autocomplete="username" autocapitalize="none" inputmode="email" spellcheck="false">
+            </div>
+            <fieldset id="external-servers" hidden>
+              <legend>Mailservere</legend>
+              <label for="external-imap">IMAP-server (TLS, port 993)</label>
+              <input id="external-imap" type="text" placeholder="imap.eksempel.dk" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="253">
+              <label for="external-smtp">SMTP-server</label>
+              <input id="external-smtp" type="text" placeholder="smtp.eksempel.dk" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="253">
+              <label for="external-port">SMTP-port</label>
+              <select id="external-port"><option value="465">465 (TLS)</option><option value="587">587 (STARTTLS)</option></select>
+              <p class="account-note">Brug udbyderens offentlige servernavne. Din mailadresse bruges som brugernavn til begge servere.</p>
+            </fieldset>
+            <label class="external-remember"><input id="external-remember" type="checkbox">Forbliv logget ind</label>
+            <button type="button" class="primary" id="provider-oauth" hidden></button>
+            <button type="button" class="inline-action" id="use-app-password" aria-controls="app-password-fields" aria-expanded="false" hidden>Brug en appadgangskode</button>
+            <div id="app-password-fields" hidden>
+              <p class="account-note" id="app-password-hint"></p>
+              <a id="google-password-help" href="https://support.google.com/accounts/answer/185833?hl=da" target="_blank" rel="noopener noreferrer" hidden>Googles vejledning til appadgangskoder</a>
+              <label for="external-password" id="external-password-label">Appadgangskode</label>
+              <input id="external-password" type="password" autocomplete="off" aria-describedby="app-password-hint">
+              <button type="submit" class="primary" id="external-submit">Forbind postkasse</button>
+            </div>
+          </div>
+          <p id="external-error" class="error" role="alert" hidden></p>
+        </form>
+        <button type="button" id="choose-provider" class="inline-action" aria-haspopup="dialog" hidden>Vælg en anden mailudbyder</button>
+        <nav id="login-accounts" class="login-accounts" aria-label="Andre postkasser" hidden>
+          <h2>Andre postkasser</h2>
+          <div id="login-account-links" class="mailbox-slots"></div>
+          <p id="login-accounts-status" class="slot-status" role="status" hidden></p>
+          <button type="button" class="inline-action" id="retry-accounts" hidden>Hent postkasser igen</button>
+        </nav>
       </section>
       <div class="mail-art" aria-hidden="true"><div class="envelope"><div class="envelope-flap"></div><img src="/favicon.svg" alt="" width="48" height="48"><span class="postmark">mail.veyro.dk</span></div></div>
     </div>
@@ -83,6 +132,16 @@
       <div id="paper"></div>
     </section>
   </main>
+  <dialog id="add-account-dialog" class="account-dialog" aria-labelledby="add-account-title">
+    <h2 id="add-account-title">Tilføj postkasse</h2>
+    <div class="provider-choices">
+      <a data-add-kind="u">Veyro-postkasse</a>
+      <a data-add-kind="e" data-provider="google">Gmail / Google Workspace</a>
+      <a data-add-kind="e" data-provider="microsoft">Outlook / Microsoft 365</a>
+      <a data-add-kind="e">Andre mailudbydere</a>
+    </div>
+    <button type="button" id="cancel-add-account" class="secondary">Annuller</button>
+  </dialog>
   <div id="mail-menu" class="mail-menu" role="menu" aria-label="Mailhandlinger" hidden></div>
   <dialog id="snooze-dialog" class="account-dialog" aria-labelledby="snooze-title">
     <form id="snooze-form" class="account-form">

@@ -1,3 +1,5 @@
+import type { BrowserAccount } from './worker';
+
 const issuer = 'https://mail.veyro.dk';
 const backend = 'https://post.veyro.dk/webmail-api';
 const resource = issuer + '/mcp';
@@ -45,10 +47,11 @@ function error(status: number, message: string, allow?: string) {
   return Response.json({ error: message }, { status, headers });
 }
 
-export async function aiRoute(req: Request, env: AiEnv, url: URL): Promise<Response | null> {
+export async function aiRoute(req: Request, env: AiEnv, url: URL, account: BrowserAccount): Promise<Response | null> {
   const path = url.pathname;
   const asset = assetPaths.get(path);
   const machine = machinePaths.get(path);
+  if (account.prefix && !asset?.endsWith('.html') && !staffPaths.has(path)) return null;
   if (!asset && !machine && !staffPaths.has(path) && !metadata.has(path)) return null;
   if (url.origin !== issuer) return error(404, 'Ukendt adresse.');
   if (env.WEBMAIL_ENABLED !== '1') return error(503, 'Webmail er midlertidigt lukket.');
@@ -73,10 +76,8 @@ export async function aiRoute(req: Request, env: AiEnv, url: URL): Promise<Respo
   const origin = req.headers.get('Origin');
   if (origin !== null && origin !== issuer) return error(403, 'Ugyldig oprindelse.');
   if (!machine) {
-    const cookie = (req.headers.get('Cookie') || '').split(';').map(x => x.trim())
-      .find(x => /^__Host-veyro_session=[A-Za-z0-9_-]{1,256}$/.test(x));
-    if (!cookie) return error(401, 'Log ind i Veyro Mail.');
-    headers.set('Cookie', cookie);
+    if (!account.cookie) return error(401, 'Log ind i Veyro Mail.');
+    headers.set('Cookie', account.cookie);
     if (!read) {
       const csrf = req.headers.get('X-CSRF-Token');
       if (origin !== issuer || !csrf || csrf.length > 256) return error(403, 'Genindlæs siden og prøv igen.');
@@ -120,6 +121,7 @@ export async function aiRoute(req: Request, env: AiEnv, url: URL): Promise<Respo
     if (upstream.status >= 300 && upstream.status < 400) return error(502, 'Uventet svar fra mailserveren.');
     const out = new Headers(security);
     out.set('Content-Type', 'application/json; charset=utf-8');
+    if (!machine) account.copyCookie(upstream.headers, out);
     for (const name of ['WWW-Authenticate', 'Allow', 'Retry-After']) {
       const value = upstream.headers.get(name);
       if (value) out.set(name, value);

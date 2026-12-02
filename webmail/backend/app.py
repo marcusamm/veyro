@@ -1,3 +1,4 @@
+import base64
 import hmac
 import hashlib
 import http.client
@@ -17,7 +18,7 @@ from pathlib import Path
 from queue import Full, Queue
 
 from cryptography.fernet import Fernet
-from flask import Flask, g, jsonify, request, send_file
+from flask import Flask, g, jsonify, redirect, request, send_file
 from imapclient.exceptions import IMAPClientAbortError, LoginError
 import pymysql
 from werkzeug.exceptions import HTTPException
@@ -50,6 +51,11 @@ KEY = Fernet(Fernet.generate_key())
 REMEMBERED = remembered_sessions.Store()
 SCHEDULED = company_organizer.Schedule()
 SESSIONS = {}
+EXTERNAL_COOKIE = "__Host-veyro_external"
+OAUTH_COOKIE = "__Host-veyro_oauth"
+EXTERNAL_SESSIONS = {}
+EXTERNAL_STORE = remembered_sessions.Store("/var/lib/veyro-webmail/external-sessions.sqlite3", secret_limit=36000)
+OAUTH_ATTEMPTS = {}
 LIMITS = {}
 DELIVERIES = {}
 TABLE = threading.Lock()
@@ -113,11 +119,14 @@ def purge():
     with SESSION_STATE, TABLE:
         # Remembered logins may rehydrate later; idle IMAP connections/passwords
         # still leave RAM. Their fixed durable expiry is never extended here.
-        old = [(k, s) for k, s in SESSIONS.items() if now-s.touched >= IDLE or s.expired(now)]
-        for k, s in old:
+        for proof in [key for key, value in OAUTH_ATTEMPTS.items() if value["until"] <= now]:
+            del OAUTH_ATTEMPTS[proof]
+        old = [(registry, k, s) for registry in (SESSIONS, EXTERNAL_SESSIONS) for k, s in registry.items()
+               if now-s.touched >= IDLE or s.expired(now)]
+        for registry, k, s in old:
             if s.lock.acquire(blocking=False):
                 try:
-                    SESSIONS.pop(k, None)
+                    registry.pop(k, None)
                     s.close()
                     s.secret = b""
                 finally:
@@ -136,6 +145,7 @@ def janitor():
         purge()
         try:
             REMEMBERED.purge()
+            EXTERNAL_STORE.purge()
         except remembered_sessions.Unavailable:
             log.error("Remembered session cleanup unavailable")
 
@@ -219,6 +229,17 @@ def gateway():
             raise MailError("Adgang afvist.", 403)
         if not request.is_json:
             raise MailError("Der kræves JSON.", 415)
+    if request.path.startswith("/api/external/") or (request.path == "/api/send" and
+            request.headers.get("X-Veyro-Mail-External") == "1"):
+        slot = request.headers.get("X-Veyro-Mail-Slot", "")
+        if not re.fullmatch(r"[a-f0-9]{32}", slot):
+            raise MailError("Ugyldig kontoforbindelse.", 400)
+        g.external_slot = slot
+        if request.path not in {"/api/external/providers", "/api/external/login", "/api/external/oauth/start",
+                                "/api/external/oauth/callback/google", "/api/external/oauth/callback/microsoft"}:
+            g.sid = request.cookies.get(EXTERNAL_COOKIE, "")
+            g.session = external_authenticated(g.sid, slot)
+        return
     if request.path in {"/api/login", "/api/recovery/request"}:
         return
     sid = request.cookies.get(COOKIE, "")
@@ -860,23 +881,24 @@ def logout():
 
 def operation(fn, retry=True):
     current = g.session
+    registry, store = (EXTERNAL_SESSIONS, EXTERNAL_STORE) if g.get("external_slot") else (SESSIONS, REMEMBERED)
     if not current.lock.acquire(timeout=15):
         raise MailError("Postkassen er optaget. Prøv igen.", 503)
     try:
         with TABLE:
-            if SESSIONS.get(g.sid) is not current or not current.secret:
+            if registry.get(g.sid) is not current or not current.secret:
                 raise MailError("Log ind igen.", 401)
         for attempt in range(2):
             try:
                 return fn(current.imap())
-            except LoginError:
+            except (LoginError, account.ProviderGrantExpired):
                 current.close()
                 with SESSION_STATE:
                     try:
-                        REMEMBERED.delete(g.sid)
+                        store.delete(g.sid)
                     finally:
                         with TABLE:
-                            SESSIONS.pop(g.sid, None)
+                            registry.pop(g.sid, None)
                         current.secret = b""
                 raise MailError("Log ind igen.", 401) from None
             except (IMAPClientAbortError, OSError):
@@ -891,6 +913,7 @@ def folder():
     return mailstore.folder_name(request.args.get("folder"))
 
 
+@app.get("/api/external/folders")
 @app.get("/api/folders")
 def folders():
     return jsonify(folders=operation(g.session.cached_folders))
@@ -910,6 +933,7 @@ def labels():
         return jsonify(operation(run, retry=data is None))
 
 
+@app.get("/api/external/messages")
 @app.get("/api/messages")
 def messages():
     q = request.args.get("q", "").strip()
@@ -917,6 +941,9 @@ def messages():
         raise MailError("Ugyldig søgning.")
     source = folder()
     view = request.args.get("view", "")
+    if g.get("external_slot"):
+        return jsonify(operation(lambda c: mailstore.list_messages(c, source, request.args.get("cursor"), q,
+                                                                   address=g.session.email)))
     if view in mailstore.AGGREGATE_VIEWS:
         return jsonify(operation(lambda c: mail_views.list_page(
             c, g.session, view, request.args.get("cursor"), q, request.args.get("label", ""),
@@ -929,6 +956,7 @@ def messages():
     )))
 
 
+@app.get("/api/external/messages/<identifier>")
 @app.get("/api/messages/<identifier>")
 def message(identifier):
     def read(c):
@@ -942,9 +970,12 @@ def message(identifier):
     return jsonify(operation(read))
 
 
+@app.post("/api/external/messages/<identifier>/action")
 @app.post("/api/messages/<identifier>/action")
 def message_action(identifier):
     data = payload()
+    if g.get("external_slot") and data.get("action") not in ("read", "unread", "star", "unstar", "move", "archive", "trash"):
+        raise MailError("Denne handling understøttes ikke af den eksterne konto.", 422)
     def apply(c):
         folders = g.session.cached_folders(c) if data.get("action") in ("archive", "trash", "move") else ()
         result = mailstore.message_action(c, folder(), identifier, data, folders)
@@ -963,6 +994,7 @@ def message_action(identifier):
     return jsonify(operation(apply, retry=False))
 
 
+@app.get("/api/external/messages/<identifier>/attachments/<part>")
 @app.get("/api/messages/<identifier>/attachments/<part>")
 def attachment(identifier, part):
     blob, name = operation(lambda c: mailstore.attachment(c, folder(), identifier, part))
@@ -1077,7 +1109,7 @@ def send():
     if supplied:
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,100}", supplied):
             raise MailError("Ugyldig afsendelsesnøgle.")
-        cache_key = (g.session.email, supplied)
+        cache_key = (g.get("external_slot"), g.session.email, supplied)
         digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
         with TABLE:
             old = DELIVERIES.get(cache_key)
@@ -1094,7 +1126,13 @@ def send():
             DELIVERIES[cache_key] = {"digest": digest, "at": time.monotonic()}
     def deliver(c):
         try:
-            result = mailstore.send_message(c, g.session.email, g.session.password(), data, g.session.cached_folders(c))
+            folders = g.session.cached_folders(c)
+            if g.get("external_slot"):
+                cred = g.session.credential()
+                result = mailstore.external_send(c, cred["provider"], g.session.email,
+                    cred.get("access") or cred.get("password"), data, folders, oauth="access" in cred, servers=cred.get("servers"))
+            else:
+                result = mailstore.send_message(c, g.session.email, g.session.password(), data, folders)
         except smtplib.SMTPRecipientsRefused:
             raise MailError("Mailserveren afviste modtagerne.", 422) from None
         except smtplib.SMTPAuthenticationError:
@@ -1102,7 +1140,7 @@ def send():
         g.session.folder_time = 0
         return result
     try:
-        throttle(("send", g.session.email), 40, 3600)
+        throttle(("send", bool(g.get("external_slot")), g.session.email), 40, 3600)
         result = operation(deliver, retry=False)
     except mailstore.DeliveryUncertain:
         if cache_key:
@@ -1118,3 +1156,227 @@ def send():
         with TABLE:
             DELIVERIES[cache_key]["result"] = result
     return jsonify(result)
+
+
+class ExternalSession(Session):
+    """Provider credentials can open a mailbox only through the external endpoints."""
+
+    def __init__(self, sid, address, credential, client, slot, **kwargs):
+        self.sid = sid
+        self.slot = slot
+        self.refresh_pending = False
+        super().__init__(address, json.dumps(credential), client, hashlib.sha256(slot.encode()).hexdigest(), **kwargs)
+
+    def credential(self):
+        cred = json.loads(self.password())
+        if "refresh" in cred and not self.refresh_pending and time.time() + 90 >= cred["expires"]:
+            cred = account.provider_tokens(cred["provider"], {"grant_type": "refresh_token", "refresh_token": cred["refresh"]})
+            self.secret = KEY.encrypt(json.dumps(cred).encode())
+            self.refresh_pending = bool(self.remembered_until)
+        if self.refresh_pending:
+            if not EXTERNAL_STORE.replace_secret(self.sid, self.password()):
+                raise account.ProviderGrantExpired("Log ind igen.", 401)
+            self.refresh_pending = False
+        return cred
+
+    def imap(self):
+        if self.client and time.monotonic() - self.connected > 180:
+            self.close()
+        if self.client is None:
+            cred = self.credential()
+            self.client = mailstore.external_connect(cred["provider"], self.email,
+                cred.get("access") or cred.get("password"), oauth="access" in cred, servers=cred.get("servers"))
+            self.connected = time.monotonic()
+        return self.client
+
+
+def external_profile(current):
+    return dict(email=current.email, csrfToken=current.csrf, external=True,
+                capabilities={"sendAttachments": True}, administrationRole="none",
+                canManageOrganizations=False, canManageRecovery=False, canManageLabels=False)
+
+
+def external_authenticated(sid, slot):
+    with SESSION_STATE:
+        with TABLE:
+            current = EXTERNAL_SESSIONS.get(sid)
+        stored = EXTERNAL_STORE.get(sid) if current is None or current.remembered_until else None
+        now = time.monotonic()
+        if current:
+            if current.slot != slot or current.expired(now) or (current.remembered_until and stored is None):
+                raise MailError("Log ind for at fortsætte.", 401)
+        elif not stored or not safe_equal(stored["generation"], hashlib.sha256(slot.encode()).hexdigest()):
+            raise MailError("Log ind for at fortsætte.", 401)
+        csrf = current.csrf if current else stored["csrf"]
+        if request.method == "POST" and not safe_equal(request.headers.get("X-CSRF-Token"), csrf):
+            raise MailError("Sikkerhedskontrollen mislykkedes.", 403)
+        if current is None:
+            current = ExternalSession(sid, stored["email"], json.loads(stored["password"]), None, slot,
+                                      csrf=csrf, remembered_until=stored["expires"])
+            with TABLE:
+                if len(EXTERNAL_SESSIONS) >= 96:
+                    raise MailError("For mange åbne postkasser. Prøv igen senere.", 503)
+                EXTERNAL_SESSIONS[sid] = current
+        current.touched = now
+        return current
+
+
+def external_remember(data):
+    remember = data.get("remember", False)
+    if type(remember) is not bool:
+        raise MailError("Vælg, om du vil forblive logget ind.", 422)
+    return remember
+
+
+def replacement_external_sid():
+    candidate = request.cookies.get(EXTERNAL_COOKIE, "")
+    if not remembered_sessions.TOKEN.fullmatch(candidate):
+        return ""
+    # Only the previous session from this slot is eligible for revocation.
+    with TABLE:
+        current = EXTERNAL_SESSIONS.get(candidate)
+    if current:
+        return candidate if current.slot == g.external_slot else ""
+    stored = EXTERNAL_STORE.get(candidate)
+    digest = hashlib.sha256(g.external_slot.encode()).hexdigest()
+    return candidate if stored and safe_equal(stored["generation"], digest) else ""
+
+
+def open_external(address, cred, remember, old_sid, *, callback=False):
+    address = recovery_address(address).lower()
+    try:
+        client = mailstore.external_connect(cred["provider"], address, cred.get("access") or cred.get("password"),
+                                            oauth="access" in cred, servers=cred.get("servers"))
+    except LoginError:
+        raise MailError("Mailudbyderen afviste login. Kontrollér adressen og appadgangskoden.", 401) from None
+    sid = secrets.token_urlsafe(36)
+    current = ExternalSession(sid, address, cred, client, g.external_slot)
+    try:
+        purge()
+        with SESSION_STATE:
+            with TABLE:
+                if len(EXTERNAL_SESSIONS) >= 96 and old_sid not in EXTERNAL_SESSIONS:
+                    raise MailError("For mange åbne postkasser. Prøv igen senere.", 503)
+            if remember:
+                current.remembered_until = EXTERNAL_STORE.put(sid, email=address, password=current.password(),
+                    csrf=current.csrf, generation=current.generation, replaces=old_sid)
+            else:
+                EXTERNAL_STORE.delete(old_sid)
+            with TABLE:
+                old = EXTERNAL_SESSIONS.pop(old_sid, None)
+                EXTERNAL_SESSIONS[sid] = current
+    except Exception:
+        current.close()
+        raise
+    if old:
+        with old.lock:
+            old.close()
+            old.secret = b""
+    response = redirect("/e/" + g.external_slot + "/", 303) if callback else jsonify(external_profile(current))
+    response.set_cookie(EXTERNAL_COOKIE, sid, secure=True, httponly=True, samesite="Lax", path="/",
+                        max_age=remembered_sessions.LIFETIME if remember else None)
+    return response
+
+
+@app.post("/api/external/login")
+def external_login():
+    throttle(("external-login", g.ip), 12, 300)
+    data = payload()
+    remember = external_remember(data)
+    address = recovery_address(data.get("address"))
+    password, provider = data.get("password"), data.get("provider")
+    if provider not in ("google", "yahoo", "icloud", "fastmail", "onecom", "custom"):
+        raise MailError("Vælg en udbyder, der understøtter login med adgangskode.", 422)
+    if not isinstance(password, str) or not 1 <= len(password) <= 1024 or any(c in password for c in "\0\r\n"):
+        raise MailError("Skriv en gyldig adgangskode.", 422)
+    throttle(("external-box", provider, hash(address.lower()) % 1024), 15, 300)
+    cred = dict(provider=provider, password=password)
+    if provider == "custom":
+        servers = data.get("servers")
+        if not isinstance(servers, dict) or set(servers) != {"imap", "smtp", "smtpPort"}:
+            raise MailError("Angiv begge servernavne og en gyldig SMTP-port.", 422)
+        cred["servers"] = servers
+    return open_external(address, cred, remember, replacement_external_sid())
+
+
+@app.get("/api/external/session")
+def external_session_info():
+    return jsonify(external_profile(g.session))
+
+
+@app.post("/api/external/logout")
+def external_logout():
+    try:
+        with SESSION_STATE:
+            try:
+                EXTERNAL_STORE.delete(g.sid)
+            finally:
+                with TABLE:
+                    EXTERNAL_SESSIONS.pop(g.sid, None)
+    finally:
+        with g.session.lock:
+            g.session.close()
+            g.session.secret = b""
+    response = jsonify(ok=True)
+    response.delete_cookie(EXTERNAL_COOKIE, secure=True, httponly=True, samesite="Lax", path="/")
+    return response
+
+
+@app.get("/api/external/providers")
+def external_providers():
+    enabled = {}
+    for provider in account.WEB_PROVIDERS:
+        try:
+            account.web_registration(provider)
+            enabled[provider] = True
+        except MailError:
+            enabled[provider] = False
+    return jsonify(enabled)
+
+
+@app.post("/api/external/oauth/start")
+def external_authorize():
+    throttle(("external-oauth", g.ip), 18, 300)
+    data = payload()
+    provider = data.get("provider")
+    if provider not in ("google", "microsoft"):
+        raise MailError("Ukendt mailudbyder.", 422)
+    remember = external_remember(data)
+    address = recovery_address(data.get("address")) if provider == "microsoft" else None
+    verifier, proof = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = g.external_slot + "." + secrets.token_urlsafe(32)
+    url = account.authorization_url(provider, ORIGIN, state, challenge, address)
+    old_sid = replacement_external_sid()
+    with TABLE:
+        if len(OAUTH_ATTEMPTS) >= 256:
+            raise MailError("For mange loginforsøg. Prøv igen om lidt.", 503)
+        OAUTH_ATTEMPTS[proof] = dict(provider=provider, address=address, slot=g.external_slot, state=state,
+            verifier=verifier, remember=remember, old_sid=old_sid, until=time.monotonic() + 600)
+    response = jsonify(url=url)
+    response.set_cookie(OAUTH_COOKIE, proof, max_age=600, secure=True, httponly=True, samesite="Lax", path="/")
+    return response
+
+
+@app.get("/api/external/oauth/callback/<provider>")
+def external_callback(provider):
+    callback = account.edge_cookie_json("veyro_callback", 7600)
+    proof = request.cookies.get(OAUTH_COOKIE, "")
+    with TABLE:
+        attempt = OAUTH_ATTEMPTS.get(proof)
+        if (not attempt or attempt["until"] <= time.monotonic() or attempt["provider"] != provider
+                or attempt["slot"] != g.external_slot or not safe_equal(attempt["state"], callback.get("state"))):
+            raise MailError("Loginforsøget er udløbet. Åbn webmailen og prøv igen.", 400)
+        del OAUTH_ATTEMPTS[proof]
+    try:
+        code = callback.get("code", "")
+        if callback.get("error") or not 1 <= len(code) <= 8192:
+            raise MailError("Login blev afbrudt.", 401)
+        cred = account.provider_tokens(provider, dict(grant_type="authorization_code", code=code,
+            redirect_uri=ORIGIN + "/external/callback/" + provider, code_verifier=attempt["verifier"]))
+        address = account.google_address(cred["access"]) if provider == "google" else attempt["address"]
+        response = open_external(address, cred, attempt["remember"], attempt["old_sid"], callback=True)
+    except (MailError, OSError, remembered_sessions.Unavailable, remembered_sessions.Full):
+        response = redirect("/e/" + g.external_slot + "/?error=oauth", 303)
+    response.delete_cookie(OAUTH_COOKIE, secure=True, httponly=True, samesite="Lax", path="/")
+    return response

@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'webmail/**'
+      - 'ops/webmail-google-oauth.sealed.json'
       - '.github/workflows/deploy-webmail.yml'
   push:
     branches: [main]
     paths:
       - 'webmail/**'
+      - 'ops/webmail-google-oauth.sealed.json'
       - '.github/workflows/deploy-webmail.yml'
   workflow_dispatch:
 
@@ -65,7 +67,7 @@ jobs:
           docker run --rm --init --ipc=host --pull=never \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/repo,readonly" --workdir /repo \
             "$PLAYWRIGHT_IMAGE" node --test webmail/context-menu.browser.mjs webmail/rich-layout.browser.mjs \
-              webmail/compose-attachments.browser.mjs webmail/administration.browser.mjs webmail/ai-consent.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs
+              webmail/compose-attachments.browser.mjs webmail/browser-accounts.browser.mjs webmail/external-accounts.browser.mjs webmail/administration.browser.mjs webmail/ai-consent.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs
       - run: npm ci --prefix webmail/desktop --ignore-scripts --no-audit --no-fund
       - name: Kontrollér desktopkontoernes brugerflade
         timeout-minutes: 10
@@ -76,6 +78,17 @@ jobs:
               node webmail/desktop/fixtures/mail-client.browser.cjs
               node webmail/desktop/fixtures/shell.browser.cjs
             '
+      - name: Installer værktøj til forseglede OAuth-registreringer
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: python -m pip install --only-binary=:all: PyNaCl==1.6.2
+      - name: Opdater valgfrie OAuth-registreringer for webmail
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: python -I webmail/sync-oauth-secrets.py
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VEYRO_GOOGLE_WEB_OAUTH: ${{ secrets.VEYRO_GOOGLE_WEB_OAUTH }}
+          VEYRO_MICROSOFT_WEB_OAUTH: ${{ secrets.VEYRO_MICROSOFT_WEB_OAUTH }}
       - name: Udgiv webmail
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: npx wrangler deploy --config webmail/wrangler.toml

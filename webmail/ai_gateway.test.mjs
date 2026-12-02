@@ -76,3 +76,33 @@ describe('AI protocol boundary', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Browser AI account isolation', () => {
+  it('binds human consent, connections and revocation to the account in the URL', async () => {
+    const name = '__Host-veyro_session';
+    const slot = 'a0'.repeat(16);
+    const prefix = '/u/' + slot;
+    const scoped = name + '_' + slot;
+    const attrs = '; Secure; HttpOnly; Path=/; SameSite=Lax';
+    const backend = vi.fn(async () => Response.json({}, {headers:{'Set-Cookie':name + '=replacement' + attrs}}));
+    vi.stubGlobal('fetch', backend);
+    const headers = {Cookie:name + '=primary; ' + scoped + '=secondary', Origin:origin, 'X-CSRF-Token':'test-csrf', 'Content-Type':'application/json'};
+    for (const [path, method] of [['/api/ai/connections','GET'], ['/api/ai/authorize','POST'], ['/api/ai/revoke','POST']]) {
+      const options = {headers, method, body:method === 'POST' ? '{}' : undefined};
+      expect((await request(prefix + path, {...options,headers:{...headers,Cookie:name + '=primary'}})).status).toBe(401);
+      const response = await request(prefix + path, options);
+      expect(response.status).toBe(200);
+      expect(response.headers.getSetCookie()).toEqual([scoped + '=replacement' + attrs]);
+      expect(backend.mock.lastCall[0]).toBe('https://post.veyro.dk/webmail-api' + path);
+      expect(backend.mock.lastCall[1].headers.get('Cookie')).toBe(name + '=secondary');
+      if (method === 'POST') {
+        expect(backend.mock.lastCall[1].headers.get('X-CSRF-Token')).toBe('test-csrf');
+        expect((await request(prefix + path, {...options, headers:{...headers,'X-CSRF-Token':''}})).status).toBe(403);
+      }
+    }
+    const machine = await request('/mcp', {method:'GET',headers});
+    expect(machine.headers.has('Set-Cookie')).toBe(false);
+    expect(backend.mock.lastCall[1].headers.has('Cookie')).toBe(false);
+    expect(backend).toHaveBeenCalledTimes(4);
+  });
+});

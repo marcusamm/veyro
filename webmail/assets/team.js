@@ -15,7 +15,7 @@
     const epoch = sessionEpoch;
     const headers = {'Accept':'application/json'};
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; headers['X-CSRF-Token'] = session?.csrfToken || ''; }
-    const response = await fetch('/api/' + path, {method:body === undefined ? 'GET' : 'POST',headers,body:body === undefined ? undefined : JSON.stringify(body),credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
+    const response = await fetch('api/' + path, {method:body === undefined ? 'GET' : 'POST',headers,body:body === undefined ? undefined : JSON.stringify(body),credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
     const result = await response.json().catch(() => ({error:'Serveren svarede uventet.'}));
     if (epoch !== sessionEpoch) throw new Error('Sessionen er ændret.');
     if (response.status === 401) signedOut();
@@ -168,7 +168,7 @@
       if (post.pinned) meta.append(element('span','pinned-tag','Fastgjort'));
       meta.append(element('span','',memberName(post.author) + ' · ' + date(post.updatedAt || post.createdAt))); article.append(meta,element('h2','',post.title));
       const body = element('p','post-body'); textWithLinks(body,post.body); article.append(body);
-      for (const file of post.attachments || []) { const id = typeof file === 'string' ? file : file.id; if (!/^[a-f0-9-]{36}$/.test(id)) continue; const link = element('a','quiet-link',file.name || 'Hent vedhæftet dokument'); link.href = '/api/team/files/' + id + '/download'; link.setAttribute('download',''); article.append(link); }
+      for (const file of post.attachments || []) { const id = typeof file === 'string' ? file : file.id; if (!/^[a-f0-9-]{36}$/.test(id)) continue; const link = element('a','quiet-link',file.name || 'Hent vedhæftet dokument'); link.href = 'api/team/files/' + id + '/download'; link.setAttribute('download',''); article.append(link); }
       if (post.author === session.email || team.canManage) {
         const actions = element('div','post-actions'), edit = element('button','','Rediger'), remove = element('button','','Slet');
         edit.onclick = () => editPost(post); remove.onclick = async () => { if (!confirm('Slet opslaget “' + post.title + '”?')) return; remove.disabled = true; try { await api('team/posts/' + post.id + '/delete',{version:post.version}); await loadPosts(); } catch(e) { notice(e.message); remove.disabled = false; } }; actions.append(edit,remove); article.append(actions);
@@ -202,7 +202,7 @@
     files = older ? [...files,...result.files] : result.files; fileCursor = result.nextBefore; $('files').replaceChildren(); $('older-files').hidden = !fileCursor; $('files-empty').hidden = files.length > 0;
     for (const file of files) {
       const row = element('article','file-row'); row.append(element('span','file-symbol',file.name.split('.').pop().toUpperCase().slice(0,5)));
-      const info = element('div','file-info'), link = element('a','',file.name); link.href = '/api/team/files/' + encodeURIComponent(file.id) + '/download'; link.setAttribute('download','');
+      const info = element('div','file-info'), link = element('a','',file.name); link.href = 'api/team/files/' + encodeURIComponent(file.id) + '/download'; link.setAttribute('download','');
       info.append(link,element('p','',new Intl.NumberFormat('da-DK',{maximumFractionDigits:1}).format(file.size/1024) + ' KB · ' + memberName(file.author) + ' · ' + date(file.createdAt))); row.append(info);
       if (file.author === session.email || team.canManage) { const button = element('button','','Slet'); button.onclick = async () => { if (!confirm('Slet det fælles dokument “' + file.name + '”?')) return; button.disabled = true; try { await api('team/files/' + file.id + '/delete',{}); await loadFiles(); } catch(e) { notice(e.message); button.disabled = false; } }; row.append(button); }
       $('files').append(row);
