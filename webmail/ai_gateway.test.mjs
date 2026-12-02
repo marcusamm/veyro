@@ -16,7 +16,12 @@ describe('AI protocol boundary', () => {
     const result = await request('/.well-known/oauth-protected-resource/mcp');
     expect(await result.json()).toMatchObject({resource: origin + '/mcp', authorization_servers: [origin]});
     const metadata = await request('/.well-known/oauth-authorization-server');
-    expect(await metadata.json()).toMatchObject({registration_endpoint:origin+'/ai/register', code_challenge_methods_supported:['S256']});
+    expect(await metadata.json()).toMatchObject({
+      registration_endpoint:origin+'/ai/register', code_challenge_methods_supported:['S256'],
+      grant_types_supported:['authorization_code','refresh_token'],
+      scopes_supported:expect.arrayContaining(['mail.read','mail.draft','offline_access']),
+      revocation_endpoint:origin+'/ai/revoke-token',
+    });
     expect((await request('/mcp', {}, '0')).status).toBe(503);
     expect((await request('/.well-known/oauth-authorization-server', {}, '0')).status).toBe(503);
   });
@@ -39,6 +44,23 @@ describe('AI protocol boundary', () => {
     expect(upstream.headers.has('Cookie')).toBe(false);
     expect(upstream.headers.has('X-CSRF-Token')).toBe(false);
     expect(response.headers.get('WWW-Authenticate')).toBe(challenge);
+  });
+
+  it.each([
+    ['/ai/token', 'token', 'grant_type=refresh_token&refresh_token=fixture'],
+    ['/ai/revoke-token', 'revoke', 'token=fixture'],
+  ])('forwards credentials and form data for %s without browser authority', async (path, endpoint, body) => {
+    const fetch = vi.fn(async () => Response.json({}));
+    vi.stubGlobal('fetch', fetch);
+    const headers = {Authorization:'Basic fixture','Content-Type':'application/x-www-form-urlencoded',
+      Cookie:'__Host-veyro_session=browser-session','X-Veyro-AI-Authorization':'Basic spoof'};
+    const response = await request(path, {method:'POST', headers, body});
+    const [url, upstream] = fetch.mock.calls[0];
+    expect(response.status).toBe(200);
+    expect(url).toBe('https://post.veyro.dk/webmail-api/api/ai/protocol/' + endpoint);
+    expect(upstream.headers.get('X-Veyro-AI-Authorization')).toBe('Basic fixture');
+    expect(upstream.headers.has('Cookie')).toBe(false);
+    expect(new TextDecoder().decode(upstream.body)).toBe(body);
   });
 
   it('accepts form encoded token exchange and requires browser session and origin for consent', async () => {

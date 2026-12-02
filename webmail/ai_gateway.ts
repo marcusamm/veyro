@@ -2,6 +2,7 @@ const issuer = 'https://mail.veyro.dk';
 const backend = 'https://post.veyro.dk/webmail-api';
 const resource = issuer + '/mcp';
 const scopes = ['mail.read', 'mail.draft'];
+const clientAuthMethods = ['none', 'client_secret_basic', 'client_secret_post'];
 const assetPaths = new Map([
   ['/ai/om', '/ai-about.html'],
   ['/ai', '/ai.html'], ['/ai/authorize', '/ai.html'], ['/ai.css', '/ai.css'], ['/ai.js', '/ai.js'],
@@ -15,10 +16,10 @@ const metadata = new Map<string, unknown>([
   ['/.well-known/oauth-authorization-server', {
     issuer, authorization_endpoint: issuer + '/ai/authorize', token_endpoint: issuer + '/ai/token',
     registration_endpoint: issuer + '/ai/register', revocation_endpoint: issuer + '/ai/revoke-token',
-    response_types_supported: ['code'], grant_types_supported: ['authorization_code'],
-    code_challenge_methods_supported: ['S256'], scopes_supported: scopes,
+    response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
+    code_challenge_methods_supported: ['S256'], scopes_supported: [...scopes, 'offline_access'],
     authorization_response_iss_parameter_supported: true,
-    token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+    token_endpoint_auth_methods_supported: clientAuthMethods, revocation_endpoint_auth_methods_supported: clientAuthMethods,
   }],
 ]);
 for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
@@ -84,7 +85,7 @@ export async function aiRoute(req: Request, env: AiEnv, url: URL): Promise<Respo
     }
   } else {
     const auth = req.headers.get('Authorization');
-    if (auth && auth.length <= 4096 && (path === '/mcp' || path === '/ai/token')) headers.set('X-Veyro-AI-Authorization', auth);
+    if (auth && auth.length <= 4096 && (path === '/mcp' || path === '/ai/token' || path === '/ai/revoke-token')) headers.set('X-Veyro-AI-Authorization', auth);
     const version = req.headers.get('MCP-Protocol-Version');
     if (version && path === '/mcp') headers.set('MCP-Protocol-Version', version);
   }

@@ -3,6 +3,7 @@ const byId = id => document.getElementById(id);
 const consentMode = location.pathname === '/ai/authorize';
 const params = Object.fromEntries(new URLSearchParams(location.search));
 let csrf = '';
+let renewable = false;
 
 async function api(path, data) {
   const response = await fetch(path, data === undefined ? {cache:'no-store'} : {
@@ -28,6 +29,10 @@ async function load() {
     byId('status').textContent = session.email;
     if (consentMode) {
       const info = await api('/api/ai/authorize', {action:'review',params});
+      renewable = info.renewable === true;
+      byId('consent-duration').textContent = renewable
+        ? 'Tjenesten kan forny adgangen automatisk. Du kan altid afbryde forbindelsen under AI-forbindelser i Veyro Mail.'
+        : 'Denne forbindelse udløber efter otte timer. Du kan afbryde den tidligere under AI-forbindelser.';
       byId('requester').textContent = info.provider + ' anmoder om adgang til ' + info.email + '.';
       byId('callback').textContent = 'Efter dit valg vender du tilbage til ' + info.callback;
       byId('read-row').hidden = !info.scopes.includes('mail.read');
@@ -48,9 +53,13 @@ async function load() {
       const name = document.createElement('b');
       name.textContent = connection.provider;
       const desc = document.createElement('small');
-      const permissions = connection.scopes.map(s => s === 'mail.draft' ? 'gem kladder' : 'læs indbakken');
-      const until = new Date(connection.expires * 1000).toLocaleString('da-DK',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'});
-      desc.textContent = permissions.join(' · ') + ' · udløber ' + until;
+      const permissions = [];
+      if (connection.scopes.includes('mail.read')) permissions.push('læs indbakken');
+      if (connection.scopes.includes('mail.draft')) permissions.push('gem kladder');
+      const duration = connection.expires
+        ? 'Udløber ' + new Date(connection.expires * 1000).toLocaleString('da-DK',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'})
+        : 'Fornyes automatisk';
+      desc.textContent = [...permissions, duration].join(' · ');
       const button = document.createElement('button');
       button.textContent = 'Afbryd';
       button.addEventListener('click', async () => {
@@ -81,7 +90,7 @@ async function decide(action) {
   }
   byId('allow').disabled = byId('deny').disabled = true;
   try {
-    const {redirect} = await api('/api/ai/authorize', {action,params,scopes});
+    const {redirect} = await api('/api/ai/authorize', {action,params,scopes,persistent:action === 'allow' && renewable});
     location.replace(redirect);
   } catch (err) {
     byId('notice').textContent = err.message;
