@@ -45,6 +45,32 @@ class HeaderRules(unittest.TestCase):
             for inbox in (True, False):
                 self.assertEqual(categories.effective(h, flags, "", inbox), category)
 
+    def test_order_numbers_and_operational_notices_in_existing_mail(self):
+        cases = (
+            ("purchases", "Din ordre #12345 er på vej", "ordre@handel.test", ""),
+            ("purchases", "Eksempel ApS · Faktura nr. 2026-114", "kontor@handel.test", ""),
+            ("purchases", "Acme invoice INV-98421", "billing@shop.test", ""),
+            ("purchases", "Your order is on its way", "shop@example.test", ""),
+            ("updates", "Your November statement is ready", "service@bank.test", ""),
+            ("updates", "Din engangskode til login", "login@bank.test",
+             "List-Unsubscribe: <mailto:stop@bank.test>\r\n"),
+            ("promotions", "Vores efterårskollektion", "news@shop.test",
+             "List-Unsubscribe: <mailto:stop@shop.test>\r\n"),
+            ("primary", "Skal vi rette fejl i faktura nr. 12345?", "alex@example.test", ""),
+            ("primary", "Re: Din ordre #12345", "ordre@handel.test", ""),
+            ("primary", "Budget for november", "news@virksomhed.test", ""),
+            ("primary", "Ændringer i kontrakten", "service@firma.test",
+             "List-Unsubscribe: <mailto:stop@firma.test>\r\n"),
+        )
+        client = Mailbox()
+        for uid, (category, subject, sender, extra) in enumerate(cases, 1):
+            client.add(uid, subject, sender, extra)
+        for category in {expected for expected, *_ in cases}:
+            result = mail.list_messages(client, "INBOX", None, "", category=category,
+                                        address="reader@example.test")
+            expected = {f"17.{uid}" for uid, (c, *_) in enumerate(cases, 1) if c == category}
+            self.assertEqual({r["id"] for r in result["messages"]}, expected)
+
 
 class Mailbox:
     def __init__(self):
@@ -86,11 +112,12 @@ class Mailbox:
                 if token == "UID":
                     lower, upper = map(int, next(tokens).split(":"))
                     return lower <= uid <= upper
-                if token == "KEYWORD":
-                    return next(tokens) in row[b"FLAGS"]
+                if token in ("KEYWORD", "UNKEYWORD"):
+                    present = next(tokens) in row[b"FLAGS"]
+                    return present if token == "KEYWORD" else not present
                 if token == "ALL":
                     return True
-                if token in ("FROM", "SUBJECT", "HEADER"):
+                if token in ("FROM", "TO", "SUBJECT", "HEADER"):
                     field = next(tokens) if token == "HEADER" else token
                     value = next(tokens).casefold()
                     return field in parsed and value in str(parsed[field]).casefold()
@@ -128,7 +155,7 @@ class CategoryViews(unittest.TestCase):
         return mail.list_messages(self.client, "INBOX", cursor, "", category=name, address="reader@example.test")
 
     def test_every_tab_selects_only_effective_category_and_respects_a_manual_primary(self):
-        expected = {"purchases": {1, 8}, "primary": {2, 6}, "social": {3}, "updates": {4}, "forums": {5}, "promotions": {7}}
+        expected = {"purchases": {1, 8}, "primary": {2}, "social": {3}, "updates": {4}, "forums": {5}, "promotions": {6, 7}}
         for name, uids in expected.items():
             page = self.listing(name)
             self.assertEqual([row["id"] for row in page["messages"]], [f"17.{uid}" for uid in sorted(uids, reverse=True)])

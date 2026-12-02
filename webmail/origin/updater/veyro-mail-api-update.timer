@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a tested Veyro mail API release
+
+[Timer]
+OnCalendar=*:0/10
+RandomizedDelaySec=45
+Persistent=true
+Unit=veyro-mail-api-update.service
+
+[Install]
+WantedBy=timers.target
