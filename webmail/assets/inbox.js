@@ -55,6 +55,25 @@
   }
   document.querySelectorAll('[data-icon]').forEach(el => el.replaceWith(icon(el.dataset.icon)));
 
+  const scopedSlot = /^\/([ue])\/([0-9a-f]{32})\/$/.exec(location.pathname);
+  if (location.pathname !== '/' && !scopedSlot) {
+    byId('connection-status').textContent = 'Postkasselinket er ugyldigt.';
+    return;
+  }
+  const external = scopedSlot?.[1] === 'e';
+  const mailboxRoot = location.pathname;
+  for (const link of document.querySelectorAll('a[data-mailbox-page]')) {
+    if (external) link.hidden = true;
+    else link.setAttribute('href', mailboxRoot + link.getAttribute('href'));
+  }
+  if (external) {
+    byId('entry-lead').textContent = 'Forbind din eksisterende postkasse med Veyro Mail.';
+    byId('open-password').hidden = byId('schedule-toggle').hidden = true;
+    byId('choose-mail-view').textContent = 'Mapper';
+  } else {
+    byId('choose-provider').textContent = 'Brug Gmail, Outlook eller en anden mailudbyder';
+  }
+
   const folderNames = {inbox: 'Indbakke', sent: 'Sendt', drafts: 'Kladder', archive: 'Arkiv', junk: 'Spam', trash: 'Papirkurv'};
   const companyViews = {
     starred: ['Stjernemarkerede', 'starred'], snoozed: ['Udsatte', 'clock'], important: ['Vigtige', 'important'],
@@ -76,6 +95,7 @@
   const clock = new Intl.DateTimeFormat('da-DK', {timeStyle: 'short'});
   const count = new Intl.NumberFormat('da-DK');
   let session = null;
+  const sessionChanges = typeof BroadcastChannel === 'function' ? new BroadcastChannel('veyro-mail' + mailboxRoot) : null;
   let folders = [], folder = null, messages = [], cursor = null, selected = null, reply = null;
   let listRequest, detailRequest, folderRequest, retryList, searchTimer, noticeTimer;
   let sending = false;
@@ -106,7 +126,7 @@
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (method !== 'GET' && current) headers['X-CSRF-Token'] = current.csrfToken;
     // Send the site's Origin on writes even when the login page suppresses referrers.
-    const response = await fetch('/api/' + path, {method, headers, signal, mode: 'same-origin',
+    const response = await fetch(mailboxRoot + 'api/' + path, {method, headers, signal, mode: 'same-origin',
       referrerPolicy: method === 'POST' ? 'strict-origin' : undefined, redirect: 'error',
       credentials: anonymous ? 'omit' : 'same-origin', cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body)});
     const data = await response.json().catch(() => ({}));
@@ -144,6 +164,7 @@
   }
   byId('show-password').onclick = () => revealPassword(byId('password').type === 'password');
   function loggedOut(reason = '') {
+    if (reason && session && hasDraft()) reason += ' Den usendte kladde i denne fane blev kasseret, da sessionen ophørte.';
     session = null;
     sidebarView = sidebarLabel = ''; extraExpanded = true; showMobileFolders(false);
     closeMenu(false);
@@ -165,24 +186,36 @@
     resetDraft();
     folders = []; folder = null; messages = []; cursor = null; selected = null;
     byId('paper').replaceChildren(); byId('messages').replaceChildren(); byId('folders').replaceChildren();
+    drawFilters(); listState('');
+    byId('mail-count').textContent = ''; byId('folder-title').textContent = 'Indbakke';
+    byId('back-folder').textContent = 'Tilbage til mappen'; byId('older').hidden = true;
     byId('address').textContent = ''; byId('search').value = ''; byId('notice').hidden = true;
     byId('account').hidden = byId('workspace').hidden = byId('connecting').hidden = true;
-    byId('gate').hidden = byId('login').hidden = false;
+    byId('gate').hidden = byId('choose-provider').hidden = false;
+    byId('external-login').hidden = !external;
+    byId('login').hidden = external;
+    byId('external-password').value = '';
+    byId('external-remember').checked = false;
     byId('password').value = '';
     byId('remember-me').checked = false;
     revealPassword(false);
     document.title = 'Log ind · Veyro Mail';
-    setError('login-error', reason);
+    setError(external ? 'external-error' : 'login-error', reason ||
+      (external && new URLSearchParams(location.search).get('error') === 'oauth' ? 'Login hos udbyderen blev ikke fuldført. Vælg din udbyder, og prøv igen.' : ''));
     setError('login-status');
-    if (matchMedia('(min-width: 46.01rem)').matches && document.activeElement === document.body) byId('email').focus({preventScroll: true});
+    refreshMailboxLinks();
+    if (external) refreshProviderAvailability();
+    if (matchMedia('(min-width: 46.01rem)').matches && document.activeElement === document.body) byId(external ? 'provider' : 'email').focus({preventScroll: true});
   }
   function loggedIn(data) {
-    if (!data.email || !data.csrfToken) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
-    session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: data.canManageLabels === true,
+    if (typeof data.email !== 'string' || !data.email.trim() || typeof data.csrfToken !== 'string' || !data.csrfToken || external !== (data.external === true)) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
+    session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: !external && data.canManageLabels === true,
       canSendAttachments: data.capabilities?.sendAttachments === true};
     updateAttachmentPicker();
-    byId('open-recovery-settings').hidden = data.canManageRecovery === false;
-    byId('open-administration').hidden = data.canManageOrganizations !== true;
+    clearMailboxLinks();
+    byId('external-password').value = '';
+    byId('open-recovery-settings').hidden = external || data.canManageRecovery === false;
+    byId('open-administration').hidden = external || data.canManageOrganizations !== true;
     if (forgotDialog.open) forgotDialog.close();
     document.body.classList.remove('entry');
     byId('password').value = '';
@@ -196,11 +229,18 @@
   async function connect() {
     byId('connect-again').hidden = true;
     byId('connection-status').textContent = 'Henter din postkasse …';
-    try { loggedIn(await api('session')); }
+    try {
+      loggedIn(await api('session'));
+      sessionChanges?.postMessage('changed');
+    }
     catch (error) {
       if (error.status === 401) return loggedOut();
       byId('connection-status').textContent = message(error);
       byId('connect-again').hidden = false;
+      if (scopedSlot) {
+        byId('choose-provider').hidden = false;
+        refreshMailboxLinks();
+      }
     }
   }
   byId('connect-again').onclick = connect;
@@ -209,19 +249,266 @@
     const button = byId('login-submit');
     if (button.disabled) return;
     button.disabled = true; setError('login-error'); setError('login-status');
-    try { loggedIn(await api('login', {method: 'POST', body: {email: byId('email').value.trim(), password: byId('password').value, rememberMe: byId('remember-me').checked}})); }
+    try {
+      loggedIn(await api('login', {method: 'POST', body: {email: byId('email').value.trim(), password: byId('password').value, rememberMe: byId('remember-me').checked}}));
+      sessionChanges?.postMessage('changed');
+    }
     catch (error) { setError('login-error', message(error)); }
     finally { button.disabled = false; }
+  };
+  const providerSelect = byId('provider');
+  const externalEmail = byId('external-email'), externalPassword = byId('external-password');
+  const oauthButton = byId('provider-oauth'), manualButton = byId('use-app-password');
+  const providerHints = {
+    google: 'Opret en appadgangskode til Veyro Mail på din Google-konto. Det kræver totrinsbekræftelse og en konto, der tillader appadgangskoder.',
+    icloud: 'Brug en appspecifik adgangskode fra din Apple-konto.',
+    yahoo: 'Brug en appadgangskode fra kontosikkerhed hos Yahoo.',
+    fastmail: 'Brug en appadgangskode fra Fastmail med adgang til mail via IMAP og SMTP.',
+    onecom: 'Brug den adgangskode, du logger ind med i one.com Webmail.',
+    custom: 'Brug den adgangskode eller appadgangskode, din mailudbyder kræver til IMAP og SMTP.'
+  };
+  let googleManual = false, providerAvailability, providerRequest;
+  async function refreshProviderAvailability() {
+    providerRequest?.abort();
+    const request = providerRequest = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 4500);
+    providerAvailability = undefined;
+    showProviderFields();
+    try {
+      const flags = await api('providers', {signal: request.signal});
+      if (providerRequest === request && typeof flags.google === 'boolean' && typeof flags.microsoft === 'boolean')
+        providerAvailability = flags;
+    } catch { /* The individual login endpoint remains available for a direct attempt. */ }
+    finally {
+      clearTimeout(timeout);
+      if (providerRequest === request) {
+        providerRequest = null;
+        showProviderFields();
+      }
+    }
+  }
+  function showProviderFields() {
+    const provider = providerSelect.value;
+    const oauth = provider === 'google' || provider === 'microsoft';
+    const unavailable = oauth && providerAvailability?.[provider] === false;
+    const manual = Boolean(provider) && (!oauth || (provider === 'google' && (googleManual || unavailable)));
+    let status = '';
+    if (unavailable) status = provider === 'google' ? 'Google-login er ikke tilgængeligt. Du kan forbinde Gmail med en appadgangskode.'
+      : 'Microsoft-login afventer registrering hos Microsoft. Prøv igen senere.';
+    else if (oauth && providerRequest && !manual) status = 'Kontrollerer login hos udbyderen …';
+    setError('external-provider-status', status);
+    byId('external-options').hidden = !provider;
+    externalEmail.required = manual || (provider === 'microsoft' && !unavailable);
+    byId('external-address-field').hidden = !externalEmail.required;
+    byId('external-remember').closest('label').hidden = unavailable && !manual;
+    externalPassword.required = manual;
+    byId('external-servers').hidden = provider !== 'custom';
+    byId('external-imap').required = byId('external-smtp').required = provider === 'custom';
+    byId('app-password-fields').hidden = !manual;
+    byId('google-password-help').hidden = provider !== 'google';
+    byId('external-password-label').textContent = provider === 'onecom' ? 'Adgangskode til one.com Webmail' :
+      provider === 'custom' ? 'Adgangskode eller appadgangskode' : 'Appadgangskode';
+    byId('app-password-hint').textContent = providerHints[provider] || '';
+    oauthButton.hidden = !oauth || manual || unavailable;
+    oauthButton.disabled = Boolean(providerRequest);
+    oauthButton.textContent = provider === 'microsoft' ? 'Log ind med Microsoft' : 'Log ind med Google';
+    manualButton.hidden = provider !== 'google' || unavailable;
+    manualButton.textContent = manual ? 'Brug Google-login' : 'Brug en appadgangskode';
+    manualButton.setAttribute('aria-expanded', String(manual));
+  }
+  providerSelect.onchange = () => {
+    googleManual = false;
+    externalEmail.value = externalPassword.value = '';
+    byId('external-imap').value = byId('external-smtp').value = ''; byId('external-port').value = '465';
+    setError('external-error'); showProviderFields();
+  };
+  manualButton.onclick = () => {
+    googleManual = !googleManual;
+    externalPassword.value = '';
+    setError('external-error'); showProviderFields();
+    (googleManual ? externalEmail : oauthButton).focus();
+  };
+  if (external) {
+    providerSelect.value = new URLSearchParams(location.search).get('provider') || '';
+    showProviderFields();
+  }
+  async function submitExternal(useOAuth) {
+    if (!external || session || providerSelect.disabled) return;
+    const provider = providerSelect.value;
+    if (!provider || (useOAuth && (oauthButton.hidden || oauthButton.disabled)) || (!useOAuth && byId('app-password-fields').hidden)) return;
+    if (!byId('external-login').reportValidity()) return;
+    const remember = byId('external-remember').checked, address = externalEmail.value.trim();
+    const body = useOAuth ? {provider, remember} : {provider, address, password: externalPassword.value, remember};
+    if (useOAuth && provider === 'microsoft') body.address = address;
+    if (provider === 'custom') {
+      const imap = byId('external-imap').value.trim(), smtp = byId('external-smtp').value.trim();
+      // The server also verifies the resolved addresses immediately before each TLS connection.
+      if ([imap, smtp].some(host => !host.includes('.') || /^\d+(?:\.\d+){3}$/.test(host) ||
+        /[\s\/:@?#\\]/.test(host) || /(?:^|\.)(?:localhost|local)\.?$/i.test(host))) {
+        setError('external-error', 'Indtast et offentligt servernavn, f.eks. imap.eksempel.dk og smtp.eksempel.dk.');
+        return;
+      }
+      body.servers = {imap, smtp, smtpPort: Number(byId('external-port').value)};
+    }
+    const controls = Array.from(byId('external-login').elements);
+    controls.forEach(control => { control.disabled = true; });
+    setError('external-error');
+    try {
+      if (useOAuth) {
+        const {url} = await api('oauth/start', {method: 'POST', body});
+        const dest = new URL(url);
+        const approved = provider === 'google'
+          ? dest.origin === 'https://accounts.google.com' && dest.pathname === '/o/oauth2/v2/auth'
+          : dest.origin === 'https://login.microsoftonline.com' && /^\/[a-zA-Z0-9.-]+\/oauth2\/v2\.0\/authorize$/.test(dest.pathname);
+        if (!approved || dest.username || dest.password) throw new ApiError('Udbyderens loginadresse kunne ikke bekræftes.', 502);
+        location.assign(dest.href);
+      } else {
+        loggedIn(await api('login', {method: 'POST', body}));
+        sessionChanges?.postMessage('changed');
+      }
+    } catch (error) {
+      let reason = message(error);
+      if (useOAuth && error.status === 503) reason = provider === 'google'
+        ? 'Google-login er ikke tilgængeligt lige nu. Brug en appadgangskode, hvis din Google-konto tillader det, eller prøv igen senere.'
+        : 'Microsoft-login er ikke tilgængeligt lige nu. Kontakt Veyros mailadministrator, eller prøv igen senere.';
+      setError('external-error', reason);
+    } finally { controls.forEach(control => { control.disabled = false; }); }
+  }
+  oauthButton.onclick = () => submitExternal(true);
+  byId('external-login').onsubmit = event => {
+    event.preventDefault();
+    submitExternal(byId('app-password-fields').hidden);
   };
   byId('sign-out').onclick = async () => {
     if (hasDraft() && !confirm('Log ud og kassér din åbne kladde?')) return;
     const button = byId('sign-out');
     button.disabled = true;
-    try { await api('logout', {method: 'POST', body: {}}); loggedOut(); byId('email').focus(); }
+    try { await api('logout', {method: 'POST', body: {}}); sessionChanges?.postMessage('changed'); loggedOut(); byId(external ? 'provider' : 'email').focus(); }
     catch (error) { if (session) notify(message(error)); }
     finally { button.disabled = false; }
   };
   const account = byId('account');
+  let slotRequest;
+  const addDialog = byId('add-account-dialog');
+  function openAccountChooser() {
+    account.open = false;
+    for (const link of addDialog.querySelectorAll('a[data-add-kind]')) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const slot = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+      link.href = '/' + link.dataset.addKind + '/' + slot + '/' + (link.dataset.provider ? '?provider=' + link.dataset.provider : '');
+    }
+    addDialog.showModal();
+  }
+  byId('add-mailbox').onclick = byId('choose-provider').onclick = openAccountChooser;
+  byId('cancel-add-account').onclick = () => addDialog.close();
+  addDialog.onclose = () => byId(session ? 'account-toggle' : 'choose-provider').focus();
+  async function verifyCurrentMailbox(owner, signal) {
+    const data = await api('session', {signal});
+    if (session === owner && (data.email !== owner.email || data.csrfToken !== owner.csrfToken ||
+        external !== (data.external === true))) {
+      loggedOut('Postkassen er ændret i en anden fane. Genindlæs siden for at åbne den aktuelle postkasse.');
+    }
+  }
+  if (sessionChanges) sessionChanges.onmessage = event => {
+    if (session && event.data === 'changed') verifyCurrentMailbox(session).catch(() => {});
+  };
+  function clearMailboxLinks() {
+    slotRequest?.abort();
+    byId('login-accounts').hidden = byId('retry-accounts').hidden = true;
+    byId('account-slots').replaceChildren();
+    byId('login-account-links').replaceChildren();
+    setError('account-slots-status');
+    setError('login-accounts-status');
+  }
+  async function refreshMailboxLinks() {
+    clearMailboxLinks();
+    const owner = session;
+    const target = byId(owner ? 'account-slots' : 'login-account-links');
+    const status = owner ? 'account-slots-status' : 'login-accounts-status';
+    const request = slotRequest = new AbortController();
+    const options = {signal: request.signal, credentials: 'same-origin', mode: 'same-origin',
+      cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', headers: {Accept: 'application/json'}};
+    if (owner) {
+      const current = node('span', 'current-slot');
+      current.setAttribute('aria-current', 'true');
+      current.append(icon('check'), node('span', '', owner.email), node('small', 'slot-kind', external ? 'Ekstern' : 'Veyro'));
+      target.append(current);
+      setError(status, 'Henter postkasser …');
+    }
+    try {
+      const response = await fetch('/api/browser-accounts', options);
+      if (!response.ok) throw new Error();
+      const {slots, externalSlots = []} = await response.json();
+      if (!Array.isArray(slots) || !Array.isArray(externalSlots)) throw new Error();
+      const roots = [];
+      if (slots.includes('default')) roots.push('/');
+      for (const [kind, ids] of [['u', slots], ['e', externalSlots]]) {
+        for (const id of new Set(ids)) {
+          if (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)) roots.push('/' + kind + '/' + id + '/');
+        }
+      }
+      const others = roots.filter(root => root !== mailboxRoot);
+      let unavailable = false;
+      if (owner && roots.includes(mailboxRoot)) {
+        try { await verifyCurrentMailbox(owner, request.signal); }
+        catch { unavailable = true; }
+        if (request.signal.aborted || session !== owner) return;
+      }
+      for (let start = 0; start < others.length; start += 4) {
+        const verified = await Promise.all(others.slice(start, start + 4).map(async root => {
+          try {
+            const result = await fetch(root + 'api/session', options);
+            if (result.status === 401) return;
+            if (!result.ok) throw new Error();
+            const data = await result.json();
+            if (typeof data.email !== 'string' || !data.email.trim() || root.startsWith('/e/') !== (data.external === true))
+              throw new Error();
+            return {root, email: data.email};
+          } catch { unavailable = true; }
+        }));
+        if (request.signal.aborted || session !== owner) return;
+        for (const identity of verified) {
+          if (!identity) continue;
+          const link = node('a', 'switch-mailbox', identity.email);
+          link.href = identity.root;
+          const kind = identity.root.startsWith('/e/') ? 'Ekstern' : 'Veyro';
+          link.setAttribute('aria-label', identity.email);
+          link.setAttribute('aria-description', kind === 'Ekstern' ? 'Ekstern postkasse' : 'Veyro-postkasse');
+          link.append(node('small', 'slot-kind', kind));
+          target.append(link);
+        }
+        if (!owner && target.childElementCount) byId('login-accounts').hidden = false;
+      }
+      if (request.signal.aborted) return;
+      setError(status, unavailable ? 'En postkasse kunne ikke hentes.' : '');
+      if (unavailable && !owner) byId('login-accounts').hidden = byId('retry-accounts').hidden = false;
+    } catch {
+      if (request.signal.aborted) return;
+      if (owner) setError(status, 'Andre postkasser kunne ikke hentes. Åbn menuen igen for at prøve igen.');
+      else if (scopedSlot) {
+        setError(status, 'Andre postkasser kunne ikke hentes.');
+        byId('login-accounts').hidden = byId('retry-accounts').hidden = false;
+      }
+    }
+  }
+  byId('retry-accounts').onclick = refreshMailboxLinks;
+  account.ontoggle = () => {
+    if (account.open && session) refreshMailboxLinks();
+    else if (session) clearMailboxLinks();
+  };
+  function guardAccountNavigation(event) {
+    const link = event.target.closest('a.switch-mailbox, a[data-add-kind]');
+    if (!link || event.defaultPrevented) return;
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (sending || (hasDraft() && !confirm('Skift postkasse og kassér kladden i denne fane?'))) {
+      event.preventDefault();
+      return;
+    }
+    // Consent above covers this navigation, including the native beforeunload guard.
+    if (hasDraft()) resetDraft();
+  }
+  account.addEventListener('click', guardAccountNavigation);
+  addDialog.addEventListener('click', guardAccountNavigation);
   const passwordDialog = byId('password-dialog');
   const passwordForm = byId('password-form');
   const forgotDialog = byId('forgot-dialog');
@@ -346,6 +633,7 @@
   };
   function returnToPasswordLogin(current, statusText) {
     if (session && session !== current) return;
+    sessionChanges?.postMessage('changed');
     loggedOut();
     byId('email').value = current.email;
     setError('login-status', statusText);
@@ -408,7 +696,7 @@
     const fragment = document.createDocumentFragment();
     function addView(id, parent) {
       if (Object.hasOwn(companyViews, id)) {
-        if (!inbox) return;
+        if (external || !inbox) return;
         const [name, glyph] = companyViews[id];
         parent.append(folderButton('view:' + id, name, glyph, sidebarView === id, () => chooseFolder(inbox, id)));
       } else {
@@ -598,7 +886,7 @@
     const request = listRequest = new AbortController();
     const special = sidebarView === 'scheduled' || sidebarView === 'subscriptions';
     byId('search').closest('label').hidden = special;
-    byId('folder-view').closest('.list-filters').hidden = special;
+    byId('folder-view').closest('.list-filters').hidden = special || external;
     if (special) {
       clearReader(); messages = []; cursor = null; listExtended = false;
       byId('mail-count').textContent = ''; byId('older').hidden = true;
@@ -773,6 +1061,19 @@
     menu.scrollTop = 0; positionMenu();
     menu.querySelector('button')?.focus({preventScroll: true});
   }
+  function moveOption(source) {
+    if (source.canMove !== false && folders.some(f => f.id !== source.id)) option('Flyt til mappe', 'other', () => choices('Flyt til mappe', () => {
+      for (const dest of folders.filter(f => f.id !== source.id))
+        option(nameOf(dest), dest.role, target => changeMail(target, {action: 'move', target: dest.id}, 'Flyttet til ' + nameOf(dest) + '.'));
+    }), true);
+  }
+  function messageWindowOption(item, source) {
+    option('Åbn i et nyt vindue', 'external', () => {
+      const url = new URL(mailboxRoot, location.origin);
+      url.hash = new URLSearchParams({account: session.email, folder: source.id, mail: item.id}).toString();
+      window.open(url.href, '_blank', 'noopener,noreferrer');
+    });
+  }
   function mainMenu() {
     submenu = false; menu.replaceChildren();
     const {item, source} = menuTarget;
@@ -782,14 +1083,20 @@
     option('Videresend', 'forward', target => composeAction(target, 'forward'));
     option('Videresend som vedhæftet fil', 'clip', target => composeAction(target, 'attachment'));
     section();
-    if (source.role !== 'archive' && folders.some(f => f.role === 'archive'))
+    if (source.gmailArchive || (source.canMove !== false && source.role !== 'archive' && folders.some(f => f.role === 'archive')))
       option('Arkivér', 'archive', target => changeMail(target, {action: 'archive'}, 'Mailen er arkiveret.'));
-    if (source.role !== 'trash' && folders.some(f => f.role === 'trash'))
+    if (source.canMove !== false && source.role !== 'trash' && folders.some(f => f.role === 'trash'))
       option('Slet', 'trash', target => changeMail(target, {action: 'trash'}, 'Mailen er flyttet til papirkurven.'));
     option(item.unread ? 'Markér som læst' : 'Markér som ulæst', 'mail', target => changeMail(target,
       {action: item.unread ? 'read' : 'unread'}, item.unread ? 'Markeret som læst.' : 'Markeret som ulæst.'));
     option(item.starred ? 'Fjern stjerne' : 'Stjernemarkér', 'starred', target => changeMail(target,
       {action:item.starred ? 'unstar' : 'star'}, item.starred ? 'Stjernen er fjernet.' : 'Mailen er stjernemarkeret.'));
+    if (external) {
+      moveOption(source);
+      messageWindowOption(item, source);
+      finishMenu();
+      return;
+    }
     option(item.important ? 'Fjern vigtigmarkering' : 'Markér som vigtig', 'important', target => changeMail(target,
       {action:item.important ? 'unimportant' : 'important'}, item.important ? 'Vigtigmarkeringen er fjernet.' : 'Mailen er markeret som vigtig.'));
     if (source.role === 'inbox') {
@@ -800,10 +1107,7 @@
     option(item.task ? 'Fjern fra huskeliste' : 'Føj til huskeliste', 'check', target => changeMail(target,
       {action: item.task ? 'untask' : 'task'}, item.task ? 'Fjernet fra huskelisten.' : 'Føjet til huskelisten.'));
     section();
-    if (folders.some(f => f.id !== source.id)) option('Flyt til mappe', 'other', () => choices('Flyt til mappe', () => {
-      for (const dest of folders.filter(f => f.id !== source.id))
-        option(nameOf(dest), dest.role, target => changeMail(target, {action: 'move', target: dest.id}, 'Flyttet til ' + nameOf(dest) + '.'));
-    }), true);
+    moveOption(source);
     if (source.role === 'inbox') option('Flyt til fane', 'inbox', () => choices('Flyt til fane', () => {
       for (const [category, name] of Object.entries(categories))
         option(name, (item.category || 'primary') === category ? 'check' : 'inbox', target => changeMail(target, {action: 'category', category}, 'Flyttet til ' + name + '.'));
@@ -825,11 +1129,7 @@
       senderFilter = sender; byId('search').value = ''; byId('folder-view').value = '';
       drawFilters(); loadList(); byId('search').focus();
     });
-    option('Åbn i et nyt vindue', 'external', () => {
-      const url = new URL('/', location.origin);
-      url.hash = new URLSearchParams({account: session.email, folder: source.id, mail: item.id}).toString();
-      window.open(url.href, '_blank', 'noopener,noreferrer');
-    });
+    messageWindowOption(item, source);
     finishMenu();
   }
   menu.onkeydown = event => {
@@ -1145,7 +1445,7 @@
     link.setAttribute('aria-busy', 'true');
     status.textContent = 'Henter ' + name + ' …';
     try {
-      const response = await fetch(link.href, {mode: 'same-origin', credentials: 'same-origin', cache: 'no-store'});
+      const response = await fetch(link.href, {mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error'});
       if (!response.ok) {
         if (response.status === 401 && session === current) return loggedOut('Din session er udløbet. Log ind igen.');
         const data = await response.json().catch(() => ({}));
@@ -1341,7 +1641,8 @@
     const tools = node('div', 'letter-tools'), editLabels = node('button', 'secondary reader-labels');
     editLabels.type = 'button'; editLabels.append(icon('tag'), document.createTextNode('Etiketter'));
     editLabels.onclick = () => openLabel({item, source:sourceOf(item), owner:session});
-    tools.append(editLabels, menuTrigger(item));
+    if (!external) tools.append(editLabels);
+    tools.append(menuTrigger(item));
     head.append(title, tools);
     area.append(avatar, detail); article.append(head, area);
     if (item.labels?.length) article.append(labelChips(item.labels));
@@ -1356,7 +1657,7 @@
         const link = node('a'), li = node('li');
         const size = sizeText(file.size);
         const name = file.name || 'Vedhæftet fil';
-        link.href = '/api/messages/' + encodeURIComponent(item.id) + '/attachments/' + encodeURIComponent(file.id) + '?' + new URLSearchParams({folder: source.id});
+        link.href = mailboxRoot + 'api/messages/' + encodeURIComponent(item.id) + '/attachments/' + encodeURIComponent(file.id) + '?' + new URLSearchParams({folder: source.id});
         link.onclick = event => { event.preventDefault(); downloadFile(link, name, status); };
         link.append(icon('clip'), node('span', '', name + (size ? ' (' + size + ')' : '')));
         li.append(link); files.append(li);
@@ -1444,7 +1745,7 @@
       throw error;
     }
     if (session !== owner) return false;
-    if (data.email !== owner.email || data.csrfToken !== owner.csrfToken) {
+    if (data.email !== owner.email || data.csrfToken !== owner.csrfToken || external !== (data.external === true)) {
       loggedOut('Postkassen er skiftet. Log ind igen.');
       return false;
     }
@@ -1479,7 +1780,7 @@
     });
   }
   function hasDraft() {
-    return Boolean(reply || draftFiles.length || byId('recipient').value || byId('cc').value || byId('subject').value || byId('body').value);
+    return Boolean(reply || draftFiles.length || !byId('schedule-controls').hidden || byId('recipient').value || byId('cc').value || byId('subject').value || byId('body').value);
   }
   async function composeAction(target, kind) {
     const {source, owner} = target;

@@ -1,14 +1,18 @@
-"""Mailcow user self-service, through the same HTTPS login and CSRF checks as its UI."""
+"""Mailcow self-service and provider authorization for external mailboxes."""
 
+import base64
 import html
 import http.client
 from http.cookies import SimpleCookie
+from pathlib import Path
+import time
 import json
 import re
 import smtplib
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
+from flask import has_request_context, request
 from imapclient.exceptions import IMAPClientError
 
 from mailstore import HOST, MailError, connect, smtp_login, verified_tls
@@ -190,3 +194,105 @@ def send_recovery_code(address, password, destination, code):
     with smtplib.SMTP_SSL(HOST, port=465, context=verified_tls(), timeout=15) as smtp:
         smtp_login(smtp, address, password)
         smtp.send_message(message, from_addr=address, to_addrs=[destination])
+
+
+# These hosts and scopes belong to the providers. Deployment configuration
+# supplies only this web application's registration, never a request-selected URL.
+WEB_PROVIDERS = {
+    "google": ("accounts.google.com", "/o/oauth2/v2/auth", "oauth2.googleapis.com", "/token",
+               "openid email https://mail.google.com/"),
+    "microsoft": ("login.microsoftonline.com", "/common/oauth2/v2.0/authorize",
+                  "login.microsoftonline.com", "/common/oauth2/v2.0/token",
+                  "offline_access https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send"),
+}
+
+
+def edge_cookie_json(name, limit):
+    """Only the authenticated Worker may construct these origin-only cookies."""
+    raw = request.cookies.get(name, "") if has_request_context() else ""
+    if not raw or len(raw) > limit or not re.fullmatch(r"[a-zA-Z0-9_-]+", raw):
+        return {}
+    try:
+        data = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        return data if isinstance(data, dict) else {}
+    except (ValueError, UnicodeError, RecursionError):
+        return {}
+
+
+def web_registration(provider):
+    if provider not in WEB_PROVIDERS:
+        raise MailError("Vælg en understøttet mailudbyder.", 422)
+    record = edge_cookie_json("veyro_reg_" + provider, 6500)
+    try:
+        if not record:
+            record = json.loads(Path("/run/veyro/external-oauth.json").read_bytes())[provider]
+        if all(isinstance(record[k], str) and 1 <= len(record[k]) <= 2048 for k in ("clientId", "clientSecret")):
+            return record
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    if provider == "google":
+        raise MailError("Google-login er endnu ikke aktiveret i webmailen. Du kan forbinde Gmail med en Google-appadgangskode.", 503)
+    raise MailError("Outlook-login kræver, at Veyro færdiggør webmailens appregistrering hos Microsoft.", 503)
+
+
+def authorization_url(provider, origin, state, challenge, address):
+    reg = web_registration(provider)
+    host, path, _, _, scope = WEB_PROVIDERS[provider]
+    params = dict(client_id=reg["clientId"], redirect_uri=origin + "/external/callback/" + provider,
+                  response_type="code", scope=scope, state=state, code_challenge_method="S256", code_challenge=challenge)
+    if provider == "google":
+        params.update(access_type="offline", prompt="select_account consent")
+    elif address:
+        params["login_hint"] = address
+    return "https://" + host + path + "?" + urlencode(params)
+
+
+class ProviderGrantExpired(MailError):
+    """The provider permanently rejected its refresh grant."""
+
+
+def _provider_json(host, path, *, form=None, authorization=None):
+    headers = {"Accept": "application/json"}
+    if authorization:
+        headers["Authorization"] = "Bearer " + authorization
+    if form is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    conn = http.client.HTTPSConnection(host, timeout=12)
+    try:
+        conn.request("GET" if form is None else "POST", path,
+                     body=None if form is None else urlencode(form), headers=headers)
+        result = conn.getresponse()
+        raw = result.read(131073)
+        if result.status == 400 and len(raw) <= 131072 and json.loads(raw).get("error") == "invalid_grant":
+            raise ProviderGrantExpired("Udbyderen har afsluttet adgangen. Forbind kontoen igen.", 401)
+        if result.status != 200 or len(raw) > 131072:
+            raise ValueError()
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError()
+        return data
+    except (OSError, http.client.HTTPException, ValueError, AttributeError):
+        raise MailError("Mailudbyderen kunne ikke fuldføre login. Prøv igen.", 502) from None
+    finally:
+        conn.close()
+
+
+def provider_tokens(provider, grant):
+    reg = web_registration(provider)
+    _, _, host, path, _ = WEB_PROVIDERS[provider]
+    data = _provider_json(host, path, form={**grant, "client_id": reg["clientId"], "client_secret": reg["clientSecret"]})
+    access = data.get("access_token")
+    refresh = data.get("refresh_token") or grant.get("refresh_token")
+    lifetime = data.get("expires_in")
+    if (str(data.get("token_type")).lower() != "bearer" or type(lifetime) is not int or lifetime < 1
+            or not all(isinstance(t, str) and 1 <= len(t) <= 16384 and t.isascii()
+                       and t.isprintable() and " " not in t for t in (access, refresh))):
+        raise MailError("Mailudbyderen gav ikke varig adgang. Forbind kontoen igen.", 401)
+    return dict(provider=provider, access=access, refresh=refresh, expires=time.time() + min(lifetime, 86400))
+
+
+def google_address(token):
+    profile = _provider_json("openidconnect.googleapis.com", "/v1/userinfo", authorization=token)
+    if profile.get("email_verified") is not True:
+        raise MailError("Google kunne ikke bekræfte mailadressen.", 403)
+    return profile.get("email")

@@ -1,12 +1,16 @@
 'use strict';
 const byId = id => document.getElementById(id);
-const consentMode = location.pathname === '/ai/authorize';
+const consentMode = location.pathname.endsWith('/ai/authorize');
+const mailboxHome = new URL(consentMode ? '../' : './', location.href);
+const mailboxPath = mailboxHome.pathname;
+for (const link of document.querySelectorAll('a[data-inbox]')) link.href = mailboxHome.href;
+byId('about-link').href = mailboxPath + 'ai/om';
 const params = Object.fromEntries(new URLSearchParams(location.search));
 let csrf = '';
 let renewable = false;
 
 async function api(path, data) {
-  const response = await fetch(path, data === undefined ? {cache:'no-store'} : {
+  const response = await fetch(mailboxPath + path.slice(1), data === undefined ? {cache:'no-store'} : {
     method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
     body:JSON.stringify(data), cache:'no-store',
   });
@@ -105,3 +109,34 @@ byId('copy').addEventListener('click', async () => {
   catch { byId('notice').textContent = 'Markér serveradressen ovenfor og kopiér den.'; }
 });
 load();
+
+// The authorization request stays in the browser until the user consents in the chosen mailbox.
+async function showMailboxChoices() {
+  const selector = byId('choose-mailbox');
+  try {
+    const response = await fetch('/api/browser-accounts', {cache:'no-store', credentials:'same-origin'});
+    if (!response.ok) return;
+    const {slots} = await response.json();
+    const homes = slots.filter(slot => slot === 'default' || /^[a-f0-9]{32}$/.test(slot))
+      .map(slot => slot === 'default' ? '/' : '/u/' + slot + '/').filter(home => home !== mailboxPath);
+    if (!homes.length) return;
+    const links = await Promise.all(homes.map(async home => {
+      try {
+        const session = await fetch(home + 'api/session', {cache:'no-store', credentials:'same-origin'});
+        if (!session.ok) return null;
+        const {email} = await session.json();
+        if (typeof email !== 'string' || !email) return null;
+        const link = document.createElement('a');
+        link.textContent = email;
+        link.href = home + 'ai/authorize' + location.search;
+        const item = document.createElement('li');
+        item.append(link);
+        return item;
+      } catch { return null; }
+    }));
+    const list = byId('other-mailboxes');
+    list.replaceChildren(...links.filter(Boolean));
+    selector.hidden = !list.childElementCount;
+  } catch { /* The current mailbox can still grant or decline the request. */ }
+}
+if (consentMode) void showMailboxChoices();

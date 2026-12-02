@@ -303,3 +303,34 @@ dialog::backdrop { background: rgb(37 32 23 / 37%); }
   #sidebar-labels { width: 100%; margin: 0; padding: .4rem 0; }
   .letter-head { flex-wrap: wrap; }
 }
+
+.account-actions { width: min(20rem, calc(100vw - 2rem)); max-height: calc(100dvh - var(--bar) - 1rem); overflow-y: auto; overscroll-behavior: contain; }
+.mailbox-switcher { border-bottom: 1px solid var(--line); margin-bottom: .25rem; padding-bottom: .25rem; }
+.mailbox-switcher h2, .login-accounts h2 { margin: .55rem .85rem .25rem; color: var(--muted); font-size: .76rem; font-weight: 650; }
+.mailbox-slots { display: grid; }
+.mailbox-slots a, .current-slot { overflow-wrap: anywhere; }
+.current-slot, .account-actions button.add-mailbox { display: flex; align-items: center; gap: .55rem; min-height: 2.75rem; padding: .6rem .85rem; }
+.current-slot { background: #f4f2ec; border-radius: .3rem; font-weight: 650; }
+.current-slot .glyph { color: #a03a12; }
+.slot-status { margin: .3rem .85rem; color: var(--muted); font-size: .8rem; }
+.login-accounts { max-width: 25rem; margin-top: 1.2rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+.login-accounts h2, .login-accounts .slot-status { margin-inline: 0; }
+.login-accounts a { display: flex; align-items: center; min-height: 2.75rem; color: #70402a; text-underline-offset: .2em; }
+
+.provider-choices { display: grid; gap: .5rem; margin: 1.2rem 0; }
+.provider-choices a { display: flex; align-items: center; min-height: 2.85rem; padding: .65rem .85rem; border: 1px solid var(--line); border-radius: .45rem; color: inherit; text-decoration: none; font-weight: 600; }
+.provider-choices a:is(:hover,:focus-visible) { background: #f4f2ec; }
+#external-login { max-width: 25rem; margin-top: 1.45rem; }
+#external-login select { width: 100%; min-height: 3rem; padding: .55rem .65rem; border: 1px solid #cac8bf; border-radius: .45rem; background: white; color: inherit; font: inherit; }
+#external-options, #app-password-fields { display: grid; gap: .3rem; }
+#external-login .external-remember { display: inline-flex; align-items: center; gap: .6rem; min-height: 2.75rem; }
+#external-remember { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: #a03a12; }
+#external-submit { margin-top: .8rem; }
+#use-app-password, #choose-provider { justify-self: start; min-height: 2.75rem; }
+#choose-provider { margin-top: .5rem; }
+#external-address-field { display: grid; }
+#google-password-help { color: #70402a; text-underline-offset: .2em; font-size: .85rem; }
+.account-actions .switch-mailbox, .login-accounts .switch-mailbox { display: flex; align-items: center; gap: .55rem; }
+.slot-kind { margin-left: auto; color: var(--muted); font-size: .73rem; font-weight: 500; flex-shrink: 0; }
+#external-servers { display: grid; min-width: 0; margin: .6rem 0 0; padding: .5rem .85rem .75rem; border: 1px solid var(--line); border-radius: .45rem; }
+#external-servers legend { padding-inline: .25rem; font-size: .86rem; font-weight: 650; }

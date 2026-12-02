@@ -1,13 +1,17 @@
 import base64
 import binascii
 import email.policy
+import imaplib
 import io
+import ipaddress
 import mimetypes
 import quopri
 import re
 import smtplib
+import socket
 import ssl
 import threading
+import time
 import unicodedata
 from dataclasses import dataclass
 from email.header import decode_header, make_header
@@ -18,7 +22,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from imapclient import IMAPClient
-from imapclient.exceptions import IMAPClientError
+from imapclient.exceptions import IMAPClientAbortError, IMAPClientError, LoginError
 from PIL import Image
 
 import mail_categories
@@ -86,6 +90,218 @@ def connect(email_address, password):
         raise
 
 
+@dataclass(frozen=True)
+class ExternalProvider:
+    imap_host: str
+    smtp_host: str
+    smtp_port: int
+    archives_submission: bool = False
+
+
+# Presets never derive a host from the supplied account address.
+EXTERNAL_PROVIDERS = {
+    "google": ExternalProvider("imap.gmail.com", "smtp.gmail.com", 465, True),
+    # Exchange administrators can disable automatic Sent copies per mailbox.
+    "microsoft": ExternalProvider("outlook.office365.com", "smtp.office365.com", 587),
+    "icloud": ExternalProvider("imap.mail.me.com", "smtp.mail.me.com", 587),
+    "yahoo": ExternalProvider("imap.mail.yahoo.com", "smtp.mail.yahoo.com", 465),
+    "fastmail": ExternalProvider("imap.fastmail.com", "smtp.fastmail.com", 465),
+    "onecom": ExternalProvider("imap.one.com", "send.one.com", 465),
+}
+
+
+def public_mail_hostname(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 253:
+        raise MailError("Angiv et offentligt værtsnavn for mailserveren.")
+    try:
+        host = value.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        raise MailError("Angiv et offentligt værtsnavn for mailserveren.") from None
+    labels = host.split(".")
+    if (len(host) > 253 or len(labels) < 2 or not re.fullmatch(r"[a-z]{2,63}|xn--[a-z0-9-]+", labels[-1])
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+            or labels[-1] in {"localhost", "local", "lan", "home", "corp", "internal", "test", "example", "invalid", "onion", "arpa"}):
+        raise MailError("Angiv et offentligt værtsnavn for mailserveren.")
+    return host
+
+
+def custom_settings(servers):
+    if not isinstance(servers, dict) or set(servers) != {"imap", "smtp", "smtpPort"}:
+        raise MailError("Angiv serverne til IMAP og SMTP samt SMTP-porten.")
+    port = servers["smtpPort"]
+    if type(port) is not int or port not in (465, 587):
+        raise MailError("Vælg SMTP-port 465 eller 587.")
+    return ExternalProvider(public_mail_hostname(servers["imap"]), public_mail_hostname(servers["smtp"]), port)
+
+
+def external_settings(provider, address, credential, oauth, servers=None):
+    if provider == "custom":
+        settings = custom_settings(servers)
+    elif servers is not None:
+        raise MailError("Serverindstillinger kan kun angives for en brugerdefineret udbyder.")
+    else:
+        settings = EXTERNAL_PROVIDERS.get(provider) if isinstance(provider, str) else None
+    if settings is None:
+        raise MailError("Vælg en understøttet mailudbyder.")
+    if oauth and provider not in {"google", "microsoft"}:
+        raise MailError("Denne udbyder kræver en adgangskode til mailprogrammer.")
+    if provider == "microsoft" and not oauth:
+        raise MailError("Log ind med Microsoft for at forbinde postkassen.")
+    if (not isinstance(address, str) or len(address) > 254 or not address.isascii()
+            or not re.fullmatch(r"[a-zA-Z0-9.!#$%&'*+/=?^_{}|~-]+@[a-zA-Z0-9.-]+", address)):
+        raise MailError("Skriv en gyldig mailadresse.")
+    if (not isinstance(credential, str) or not 1 <= len(credential) <= 32768
+            or any(ord(c) < 32 or ord(c) == 127 for c in credential)
+            or (oauth and not credential.isascii())):
+        raise MailError("Ugyldige loginoplysninger.")
+    return settings
+
+
+_IPV6_UNICAST = ipaddress.ip_network("2000::/3")
+_SPECIAL_IPV6 = tuple(ipaddress.ip_network(net) for net in ("2001::/23", "2002::/16", "3fff::/20"))
+_SPECIAL_IPV4 = tuple(ipaddress.ip_network(net) for net in ("192.0.0.0/24", "192.88.99.0/24", "168.63.129.16/32"))
+
+
+def public_mail_socket(host, port, timeout, context=None):
+    if port not in (465, 587, 993):
+        raise MailError("Ugyldig port til mailserveren.")
+    host = public_mail_hostname(host)
+    # The final dot suppresses the resolver's local search suffixes. Validate
+    # the complete answer before dialing any address, even for mixed A/AAAA.
+    records = socket.getaddrinfo(host + ".", port, socket.AF_UNSPEC, socket.SOCK_STREAM, socket.IPPROTO_TCP)
+    targets = []
+    for family, _, _, _, sockaddr in records:
+        ip = ipaddress.ip_address(sockaddr[0])
+        permitted = ip.is_global and not ip.is_multicast and not ip.is_reserved
+        if family == socket.AF_INET and ip.version == 4:
+            permitted = permitted and not any(ip in net for net in _SPECIAL_IPV4)
+        elif family == socket.AF_INET6 and ip.version == 6:
+            permitted = (permitted and not ip.scope_id and ip in _IPV6_UNICAST
+                         and not any(ip in net for net in _SPECIAL_IPV6))
+        else:
+            permitted = False
+        if not permitted:
+            raise MailError("Mailserveren skal have en offentlig internetadresse.")
+        if (family, ip) not in targets:
+            targets.append((family, ip))
+    deadline = time.monotonic() + timeout
+    last_error = OSError("Mailserveren kunne ikke nås.")
+    for family, ip in targets[:8]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        sock = socket.socket(family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
+        try:
+            sock.settimeout(min(remaining, 5))
+            # Canonical numeric sockaddr only. DNS is never consulted a second
+            # time between examination of the records and connection.
+            sock.connect((str(ip), port))
+        except OSError as exc:
+            sock.close()
+            last_error = exc
+            continue
+        sock.settimeout(timeout)
+        if context is None:
+            return sock
+        try:
+            return context.wrap_socket(sock, server_hostname=host)
+        except Exception:
+            sock.close()
+            raise
+    raise last_error
+
+
+class PublicIMAP4(imaplib.IMAP4_SSL):
+    remaining = MAX_ATTACHMENT + 8 * 1024 * 1024
+    lines_left = 10000
+
+    def _create_socket(self, timeout):
+        return public_mail_socket(self.host, self.port, timeout, self.ssl_context)
+
+    def _new_tag(self):
+        # A command can produce many untagged responses or a claimed literal
+        # of arbitrary size. Allow the largest supported attachment plus framing.
+        self.remaining = MAX_ATTACHMENT + 8 * 1024 * 1024
+        self.lines_left = 10000
+        return super()._new_tag()
+
+    def read(self, size):
+        if size > self.remaining:
+            raise OSError("Mailserverens svar er for stort.")
+        self.remaining -= size
+        return super().read(size)
+
+    def readline(self):
+        self.lines_left -= 1
+        if self.lines_left < 0:
+            raise OSError("Mailserverens svar er for stort.")
+        line = super().readline()
+        self.remaining -= len(line)
+        if self.remaining < 0:
+            raise OSError("Mailserverens svar er for stort.")
+        return line
+
+
+class PublicIMAPClient(IMAPClient):
+    def _create_IMAP4(self):
+        return PublicIMAP4(self.host, self.port, ssl_context=self.ssl_context, timeout=self._timeout.connect)
+
+
+class PublicSMTP(smtplib.SMTP):
+    def __init__(self, host, port, timeout, context=None):
+        self.implicit_tls = context
+        super().__init__(host=host, port=port, timeout=timeout)
+
+    def _get_socket(self, host, port, timeout):
+        return public_mail_socket(host, port, timeout, self.implicit_tls)
+
+    def getreply(self):
+        if self.file is None:
+            self.file = SMTPReplyReader(self.sock.makefile("rb"))
+        self.file.remaining = 128
+        return super().getreply()
+
+
+class SMTPReplyReader:
+    def __init__(self, stream):
+        self.stream = stream
+
+    def readline(self, limit):
+        if not self.remaining:
+            raise OSError("SMTP-serverens svar er for stort.")
+        self.remaining -= 1
+        return self.stream.readline(limit)
+
+    def close(self):
+        self.stream.close()
+
+
+def external_connect(provider, address, credential, oauth=False, *, servers=None):
+    settings = external_settings(provider, address, credential, oauth, servers)
+    client = PublicIMAPClient(settings.imap_host, port=993, ssl=True, ssl_context=ssl.create_default_context(), timeout=15)
+    try:
+        if oauth:
+            # Providers may send a JSON error challenge. Complete that exchange
+            # with an empty response, without sending the bearer token again.
+            response = f"user={address}\x01auth=Bearer {credential}\x01\x01".encode("ascii")
+            client.sasl_login("XOAUTH2", lambda challenge: b"" if challenge else response)
+        else:
+            simple_login = credential.isascii() and re.fullmatch(r"[a-zA-Z0-9_.+@-]+", address)
+            login = client.login if simple_login else client.plain_login
+            local, domain = address.rsplit("@", 1)
+            if provider == "icloud" and domain.lower() in {"icloud.com", "me.com", "mac.com"}:
+                try:
+                    login(local, credential)
+                except LoginError:
+                    login(address, credential)
+            else:
+                login(address, credential)
+        return client
+    except Exception:
+        client.shutdown()
+        raise
+
+
 def folder_id(name):
     return base64.urlsafe_b64encode(name.encode()).decode().rstrip("=")
 
@@ -113,15 +329,57 @@ def decoded(value):
         return str(value)
 
 
+_FOLDER_NAMES = {
+    "sent": ("sent", "sent items", "sent messages", "sendt", "sendte elementer"),
+    "drafts": ("drafts", "kladder"),
+    "trash": ("trash", "deleted items", "deleted messages", "papirkurv", "slettet post"),
+    "junk": ("junk", "junk email", "spam", "uønsket mail"),
+    "archive": ("archive", "archives", "arkiv"),
+}
+
+
 def folder_list(client):
     result = []
-    for flags, _, name in client.list_folders():
+    external = isinstance(client, PublicIMAPClient)
+    capabilities = client.capabilities() if external else ()
+    guessed_roles = []
+    for flags, separator, name in client.list_folders():
         labels = {f.decode("ascii", "ignore").lower().lstrip("\\") for f in flags}
         if "noselect" in labels or "nonexistent" in labels:
             continue
         role = "inbox" if name.upper() == "INBOX" else next((r for r in FLAGS if r in labels), "other")
-        unseen = client.folder_status(name, ["UNSEEN"]).get(b"UNSEEN", 0)
-        result.append(dict(id=folder_id(name), name=name, role=role, unread=unseen))
+        entry = dict(id=folder_id(name), name=name, role=role, unread=None)
+        if external:
+            entry["canMove"] = b"MOVE" in capabilities
+            if role == "inbox" and b"X-GM-EXT-1" in capabilities:
+                entry["gmailArchive"] = True
+        result.append(entry)
+        if external and role == "other":
+            # SPECIAL-USE is optional. Recognise common top-level system names
+            # and INBOX children, while preferring the server's declared role.
+            sep = separator.decode("ascii", "ignore") if isinstance(separator, bytes) else separator
+            leaf = name.casefold().removeprefix("inbox" + sep) if sep else name.casefold()
+            fallback = next((r for r, names in _FOLDER_NAMES.items() if leaf in names), None)
+            if fallback:
+                guessed_roles.append((entry, fallback))
+    assigned = {entry["role"] for entry in result}
+    for entry, role in guessed_roles:
+        if role not in assigned:
+            entry["role"] = role
+            assigned.add(role)
+    counted = set()
+    for entry in result:
+        role = entry["role"]
+        if external and (role == "other" or role in counted):
+            continue
+        counted.add(role)
+        try:
+            entry["unread"] = client.folder_status(entry["name"], ["UNSEEN"]).get(b"UNSEEN", 0)
+        except (IMAPClientAbortError, LoginError):
+            raise
+        except IMAPClientError:
+            if not external:
+                raise
     return result
 
 
@@ -313,7 +571,7 @@ def addresses(value, seen=None):
     return result
 
 
-def message_summary(row, validity, address="", parts=None, *, inbox=False):
+def message_summary(row, validity, address="", parts=None, *, inbox=False, company=True):
     h = headers(row)
     date = row.get(b"INTERNALDATE")
     try:
@@ -338,9 +596,9 @@ def message_summary(row, validity, address="", parts=None, *, inbox=False):
         "replyTo": str(h.get("Reply-To") or h.get("From") or ""),
         "senderAddress": next(iter(senders), ""), "replyAddresses": replies,
         "replyAllTo": reply_all or reply_cc[:1], "replyAllCc": reply_cc if reply_all else reply_cc[1:],
-        "starred": b"\\flagged" in flags, "important": mail_categories.important(h, flags, address),
-        "labels": label_names(flags), "task": TASK in flags, "muted": MUTED in flags,
-        "category": mail_categories.effective(h, flags, address, inbox),
+        "starred": b"\\flagged" in flags, "important": company and mail_categories.important(h, flags, address),
+        "labels": label_names(flags) if company else [], "task": company and TASK in flags, "muted": company and MUTED in flags,
+        "category": mail_categories.effective(h, flags, address, inbox) if company else None,
         "date": date.isoformat() if date else "", "unread": b"\\seen" not in flags,
         "snippet": preview[:220], "hasAttachments": any(p["attachment"] for p in parts),
     })
@@ -357,7 +615,8 @@ def list_messages(client, folder, cursor, query, *, sender="", label="", categor
                   address="", snoozed=None, only_snoozed=False, positions=False):
     meta = client.select_folder(folder, readonly=True)
     validity, size = meta[b"UIDVALIDITY"], meta[b"EXISTS"]
-    result = dict(messages=[], nextCursor=None, availableLabels=label_names(meta.get(b"FLAGS", ())))
+    company = not isinstance(client, PublicIMAPClient)
+    result = dict(messages=[], nextCursor=None, availableLabels=label_names(meta.get(b"FLAGS", ())) if company else [])
     if view not in {"", "tasks", "muted", "snoozed", *AGGREGATE_VIEWS}:
         raise MailError("Ukendt visning.")
     if sender and (len(sender) > 254 or addresses(sender) != [sender] or not sender.isprintable()):
@@ -399,7 +658,7 @@ def list_messages(client, folder, cursor, query, *, sender="", label="", categor
         if uid >= upper_uid or ((uid in hidden) != only_snoozed):
             return False
         flags = {flag.lower() for flag in row.get(b"FLAGS", ())}
-        if inbox and not view and MUTED in flags:
+        if company and inbox and not view and MUTED in flags:
             return False
         if sender or category or view == "important":
             h = headers(row)
@@ -417,7 +676,10 @@ def list_messages(client, folder, cursor, query, *, sender="", label="", categor
             return result
         if cursor:
             criteria[0:0] = ["UID", f"1:{upper_uid-1}"]
-        matches = hidden if only_snoozed and not criteria else client.search(criteria or ["ALL"], charset="UTF-8")
+        # IMAP4rev1 servers only have to accept US-ASCII. Omit CHARSET for a
+        # plain external search unless the actual search term requires UTF-8.
+        charset = None if not company and query.isascii() else "UTF-8"
+        matches = hidden if only_snoozed and not criteria else client.search(criteria or ["ALL"], charset=charset)
         candidates = sorted((uid for uid in matches if uid < upper_uid and (uid in hidden) == only_snoozed), reverse=True)
         screen_headers = bool(category) or view == "important"
         batch_size = 128 if screen_headers else PAGE + 1
@@ -454,7 +716,7 @@ def list_messages(client, folder, cursor, query, *, sender="", label="", categor
     if len(ordered) > PAGE:
         last = page[-1]
         next_cursor = f"{validity}.{max(0, last[b'SEQ'] - 1)}.{last[b'UID']}"
-    messages = [message_summary(row, validity, address, inbox=inbox) for row in page]
+    messages = [message_summary(row, validity, address, inbox=inbox, company=company) for row in page]
     if positions:
         for row, item in zip(page, messages):
             item["_after"] = f"{validity}.{max(0, row[b'SEQ'] - 1)}.{row[b'UID']}"
@@ -490,6 +752,11 @@ def set_flags_checked(client, uid, flags, enabled):
 def message_action(client, source, identifier, data, folders):
     action = data.get("action")
     _, uid, row = lookup(client, source, identifier, readonly=False)
+    if action == "archive" and source.upper() == "INBOX" and any(f.get("gmailArchive") for f in folders):
+        # Gmail archives by removing the Inbox label, preserving every other
+        # label. This also works when the server does not advertise UID MOVE.
+        client.remove_gmail_labels([uid], ["\\Inbox"], silent=True)
+        return {"ok": True}
     if action in ("archive", "trash", "move"):
         if action == "move":
             target = folder_name(data.get("target"))
@@ -683,7 +950,8 @@ def read_message(client, folder, identifier, *, mark_seen=True, address="", insp
     text = text or html_text
     if walk.incomplete or incomplete or (not text and (plain_incomplete or rich_incomplete)):
         text += "\n\n[Mailens tekst kunne ikke vises fuldstændigt.]"
-    result = message_summary(row, validity, address, parts=parts, inbox=folder.upper() == "INBOX")
+    result = message_summary(row, validity, address, parts=parts, inbox=folder.upper() == "INBOX",
+                             company=not isinstance(client, PublicIMAPClient))
     if inspect_content:
         verdict = message_view.assess(client, uid, row.get(b"RFC822.SIZE"), parts, text, html_text,
                                       mismatch, plain_incomplete or rich_incomplete or walk.incomplete, in_junk)
@@ -869,31 +1137,81 @@ def send_message(client, email_address, password, data, folders):
 
 def submit_message(client, email_address, password, msg, recipients, folders):
     sent = next((folder_name(f["id"]) for f in folders if f["role"] == "sent"), None)
-    refused = {}
     smtp = smtplib.SMTP_SSL(HOST, port=465, context=verified_tls(), timeout=18)
     try:
         smtp_login(smtp, email_address, password)
-        try:
-            if isinstance(msg, bytes):
-                refused = smtp.sendmail(email_address, recipients, msg)
-            else:
-                refused = smtp.send_message(msg, from_addr=email_address, to_addrs=list(dict.fromkeys(recipients)))
-        except (smtplib.SMTPServerDisconnected, TimeoutError, ConnectionError) as exc:
-            raise DeliveryUncertain() from exc
+        refused = smtp_submit(smtp, email_address, msg, recipients)
     finally:
         smtp.close()
-    result = {"sent": True, "savedCopy": False}
+    return sent_result(client, sent, msg, refused)
+
+
+def smtp_submit(smtp, address, msg, recipients):
+    try:
+        if isinstance(msg, bytes):
+            return smtp.sendmail(address, recipients, msg)
+        return smtp.send_message(msg, from_addr=address, to_addrs=list(dict.fromkeys(recipients)))
+    except (smtplib.SMTPServerDisconnected, TimeoutError, ConnectionError) as exc:
+        raise DeliveryUncertain() from exc
+
+
+def sent_result(client, sent, msg, refused, *, provider_archived=False, check_message_id=None):
+    result = {"sent": True, "savedCopy": provider_archived}
     if refused:
         result["refused"] = list(refused)
-    if sent:
+    if sent and not provider_archived:
         try:
-            client.append(sent, msg if isinstance(msg, bytes) else msg.as_bytes(), flags=[b"\\Seen"])
+            already_saved = False
+            if check_message_id:
+                # Some providers let each account control SMTP archiving. Check
+                # recent Sent UIDs for our unique ID before adding a client copy.
+                status = client.select_folder(sent, readonly=True)
+                uid_next = status.get(b"UIDNEXT")
+                if uid_next:
+                    recent = f"{max(1, uid_next - 100)}:*"
+                    already_saved = bool(client.search(["UID", recent, "HEADER", "Message-ID", check_message_id]))
+            if not already_saved:
+                client.append(sent, msg if isinstance(msg, bytes) else msg.as_bytes(), flags=[b"\\Seen"])
             result["savedCopy"] = True
         except Exception:
             pass  # Submission already succeeded; an automatic resend could duplicate it.
     if not result["savedCopy"]:
         result["warning"] = "Mailen blev afsendt. En kopi kunne ikke gemmes i Sendt."
     return result
+
+
+def external_send(client, provider, address, credential, data, folders, oauth=False, *, servers=None):
+    settings = external_settings(provider, address, credential, oauth, servers)
+    msg, recipients = prepare_message(client, address, data)
+    message_id = str(msg["Message-ID"])
+    raw = msg.as_bytes()
+    del msg
+    if data.get("attachments") or data.get("forwardFiles") or data.get("forwardAttachment"):
+        scan_outgoing(raw)
+    elif len(raw) > MAX_OUTGOING_BYTES:
+        raise MailError("Mailen er for stor.", 413)
+
+    sent = next((folder_name(f["id"]) for f in folders if f["role"] == "sent"), None)
+    host = settings.smtp_host
+    if provider == "microsoft" and re.fullmatch(r"(?:outlook|hotmail|live|msn)\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})", address.rsplit("@", 1)[1].lower()):
+        host = "smtp-mail.outlook.com"
+    context = ssl.create_default_context()
+    smtp = PublicSMTP(host, port=settings.smtp_port, timeout=18, context=context if settings.smtp_port == 465 else None)
+    try:
+        if settings.smtp_port == 587:
+            smtp.starttls(context=context)
+        if oauth:
+            smtp.ehlo_or_helo_if_needed()
+            if "XOAUTH2" not in smtp.esmtp_features.get("auth", "").upper().split():
+                raise MailError("Mailudbyderen tillader ikke SMTP med dette login.", 403)
+            response = f"user={address}\x01auth=Bearer {credential}\x01\x01"
+            smtp.auth("XOAUTH2", lambda challenge=None: response if challenge is None else "")
+        else:
+            smtp_login(smtp, address, credential)
+        refused = smtp_submit(smtp, address, raw, recipients)
+    finally:
+        smtp.close()
+    return sent_result(client, sent, raw, refused, provider_archived=settings.archives_submission, check_message_id=message_id)
 
 
 class DeliveryUncertain(MailError):

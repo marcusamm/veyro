@@ -72,7 +72,8 @@ async function mailbox(t, options = {}, extraMails = [], canManageRecovery, canM
         }
         json = {labels:[...catalog], hidden:[], pending:[]};
       } else json = path === '/api/send' ? {sent:true} : {ok:true};
-    } else if (path === '/api/session') json = {email: 'you@example.test', csrfToken: csrf, canManageRecovery, canManageOrganizations, canManageLabels:true};
+    } else if (path === '/api/browser-accounts') json = {slots:['default']};
+    else if (path === '/api/session') json = {email: 'you@example.test', csrfToken: csrf, canManageRecovery, canManageOrganizations, canManageLabels:true};
     else if (path === '/api/folders') json = {folders:folders.map(folder => ({...folder,
       unread:fixtures.filter(item => item.folder === folder.id && item.unread).length}))};
     else if (path === '/api/labels') json = {labels:[...catalog], hidden:[], pending:[]};

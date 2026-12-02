@@ -7,6 +7,8 @@ const origin = 'https://webmail.test';
 const callback = 'https://client.test/connected';
 const owner = 'owner@example.test';
 const csrf = 'fixture-csrf';
+const second = 'a1'.repeat(16);
+const secondaryOwner = 'second@example.test';
 const assets = new Map([
   ['/ai', ['ai.html', 'text/html']], ['/ai/authorize', ['ai.html', 'text/html']],
   ['/ai.js', ['ai.js', 'text/javascript']], ['/ai.css', ['ai.css', 'text/css']],
@@ -16,28 +18,33 @@ let browser;
 before(async () => { browser = await chromium.launch({channel:process.env.WEBMAIL_BROWSER || undefined}); });
 after(async () => { await browser?.close(); });
 
-async function aiPage(t, {review, connections = []}) {
+async function aiPage(t, {review, connections = [], multiple = false}) {
   const page = await browser.newPage({locale:'da-DK', timezoneId:'UTC'});
-  const writes = [], errors = [];
+  const writes = [], origins = [], errors = [];
   t.after(async () => { await page.context().close(); assert.deepEqual(errors, []); });
   page.on('pageerror', err => errors.push(err.message));
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.href === callback) return route.fulfill({contentType:'text/html', body:'<p>Connected</p>'});
     assert.equal(url.origin, origin);
-    const asset = assets.get(url.pathname);
+    const secondary = url.pathname.startsWith('/u/' + second + '/');
+    const path = secondary ? url.pathname.slice(('/u/' + second).length) : url.pathname;
+    const ownerEmail = secondary ? secondaryOwner : owner;
+    const csrfToken = secondary ? 'other-csrf' : csrf;
+    if (path === '/api/browser-accounts') return route.fulfill({json:{slots: multiple ? ['default', second] : ['default']}});
+    const asset = assets.get(path);
     if (asset) {
       assert.equal(req.method(), 'GET');
       return route.fulfill({contentType:asset[1], body:await readFile(new URL('./assets/' + asset[0], import.meta.url))});
     }
-    if (url.pathname === '/api/session') return route.fulfill({json:{email:owner, csrfToken:csrf}});
-    if (url.pathname === '/api/ai/connections') return route.fulfill({json:{connections}});
+    if (path === '/api/session') return route.fulfill({json:{email:ownerEmail, csrfToken}});
+    if (path === '/api/ai/connections') return route.fulfill({json:{connections}});
     assert.equal(req.method(), 'POST');
-    assert.equal(req.headers()['x-csrf-token'], csrf);
+    assert.equal(req.headers()['x-csrf-token'], csrfToken);
     const body = req.postDataJSON();
-    if (url.pathname === '/api/ai/authorize') {
-      if (body.action === 'review') return route.fulfill({json:{email:owner, provider:'Klient', callback, ...review}});
-      writes.push(body);
+    if (path === '/api/ai/authorize') {
+      if (body.action === 'review') return route.fulfill({json:{email:ownerEmail, provider:'Klient', callback, ...review}});
+      origins.push(ownerEmail); writes.push(body);
       return route.fulfill({json:{redirect:callback}});
     }
     assert.equal(url.pathname, '/api/ai/revoke');
@@ -48,7 +55,7 @@ async function aiPage(t, {review, connections = []}) {
   const path = review ? '/ai/authorize?' + new URLSearchParams({client_id:'fixture', scope:review.scopes.join(' ')}) : '/ai';
   await page.goto(origin + path);
   await page.locator(review ? '#consent' : '#links').waitFor();
-  return {page, writes};
+  return {page, writes, origins};
 }
 
 test('renewable consent explains renewal and sends only the selected mail permission', async t => {
@@ -99,4 +106,19 @@ test('connections distinguish expiry from renewal and disconnect only the chosen
   await recurring.waitFor({state:'detached'});
   assert.deepEqual(writes, [{id:'renewing'}]);
   assert.ok(await temporary.isVisible());
+});
+
+test('consent follows the chosen mailbox and retains the original authorization request', async t => {
+  const {page, writes, origins} = await aiPage(t, {multiple:true, review:{renewable:true, scopes:['mail.read']}});
+  const initialQuery = new URL(page.url()).search;
+  await page.getByText('Vælg en anden postkasse').click();
+  await page.getByRole('link', {name:secondaryOwner}).click();
+  await page.getByText('Klient anmoder om adgang til ' + secondaryOwner + '.').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/u/' + second + '/ai/authorize');
+  assert.equal(new URL(page.url()).search, initialQuery);
+  assert.equal(await page.getByRole('link', {name:'Til indbakken'}).getAttribute('href'), origin + '/u/' + second + '/');
+  await page.getByRole('button', {name:'Tillad adgang'}).click();
+  await page.waitForURL(callback);
+  assert.deepEqual(origins,[secondaryOwner]);
+  assert.equal(writes[0].params.client_id,'fixture');
 });

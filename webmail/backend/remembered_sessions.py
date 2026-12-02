@@ -34,10 +34,11 @@ class Full(Exception):
 
 
 class Store:
-    def __init__(self, database=DATABASE, key_file=KEY_FILE, *, clock=time.time):
+    def __init__(self, database=DATABASE, key_file=KEY_FILE, *, clock=time.time, secret_limit=1024):
         self.database = Path(database)
         self.key_file = Path(key_file)
         self.clock = clock
+        self.secret_limit = secret_limit
 
     def cipher(self):
         try:
@@ -117,7 +118,7 @@ class Store:
                         row[1] - payload["issued"] != LIFETIME or payload["issued"] > int(self.clock()) or
                         not isinstance(payload.get("email"), str) or not 1 <= len(payload["email"]) <= 254 or
                         self.account_hash(payload["email"], key) != row[0] or
-                        not isinstance(payload.get("password"), str) or not 1 <= len(payload["password"]) <= 1024 or
+                        not isinstance(payload.get("password"), str) or not 1 <= len(payload["password"]) <= self.secret_limit or
                         not isinstance(payload.get("csrf"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", payload["csrf"]) or
                         not isinstance(payload.get("generation"), str) or not re.fullmatch(r"[a-fA-F0-9]{64}", payload["generation"])):
                     raise ValueError()
@@ -126,6 +127,27 @@ class Store:
                 # Corrupt/swapped rows cannot become authenticated sessions.
                 db.execute("DELETE FROM remembered_sessions WHERE token_hash=?", (digest,))
                 return None
+
+    def replace_secret(self, token, password):
+        """Keep the original expiry when a provider rotates a refresh token."""
+        if not TOKEN.fullmatch(token) or not 1 <= len(password) <= self.secret_limit:
+            raise ValueError("Invalid session update")
+        digest = self.token_hash(token)
+        cipher, _ = self.cipher()
+        with self.connection() as db:
+            row = db.execute("SELECT payload FROM remembered_sessions WHERE token_hash=?", (digest,)).fetchone()
+            if row is None:
+                return False
+            try:
+                payload = json.loads(cipher.decrypt(row[0]))
+                if payload["token_hash"] != digest:
+                    raise ValueError()
+            except (InvalidToken, ValueError, TypeError, KeyError):
+                return False
+            payload["password"] = password
+            encrypted = cipher.encrypt(json.dumps(payload, separators=(",", ":")).encode())
+            db.execute("UPDATE remembered_sessions SET payload=? WHERE token_hash=?", (encrypted, digest))
+            return True
 
     def delete(self, token):
         if not isinstance(token, str) or not TOKEN.fullmatch(token) or not self.database.exists():
