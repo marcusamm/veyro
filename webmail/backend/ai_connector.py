@@ -1,4 +1,4 @@
-"""Per-mailbox, expiring OAuth grants for Veyro's narrowly scoped MCP tools."""
+"""Mailbox-scoped OAuth authorization, token renewal, revocation and MCP tools."""
 import base64
 import hashlib
 import hmac
@@ -7,15 +7,18 @@ import re
 import secrets
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from email import policy
 from email.message import EmailMessage
 from email.utils import formatdate
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
 
 from flask import g, jsonify, request
 
+import ai_grants
 import mailstore
 from mailstore import MailError
 
@@ -24,7 +27,8 @@ ISSUER = "https://mail.veyro.dk"
 RESOURCE = ISSUER + "/mcp"
 READ = "mail.read"
 DRAFT = "mail.draft"
-TTL = 8 * 3600
+OFFLINE = "offline_access"
+GRANT_TYPES = ("authorization_code", "refresh_token")
 VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"]
 CLIENT_CALLBACKS = {
     "ChatGPT": r"https://chatgpt\.com/(?:connector_platform_oauth_redirect|connector/oauth/[A-Za-z0-9_-]{1,128})",
@@ -76,10 +80,15 @@ def new_client(data):
     method = data.get("token_endpoint_auth_method", "none")
     if method not in ("none", "client_secret_basic", "client_secret_post"):
         raise OAuthError("invalid_client_metadata")
-    meta = {"redirect_uris": uris, "token_endpoint_auth_method": method}
+    grants = data.get("grant_types", list(GRANT_TYPES))
+    if (not isinstance(grants, list) or "authorization_code" not in grants
+            or not all(isinstance(value, str) and value in GRANT_TYPES for value in grants)
+            or len(set(grants)) != len(grants) or data.get("response_types", ["code"]) != ["code"]):
+        raise OAuthError("invalid_client_metadata")
+    meta = {"redirect_uris": uris, "token_endpoint_auth_method": method, "grant_types": grants}
     key = encode(json.dumps([secrets.token_urlsafe(16), meta], separators=(",", ":")).encode())
     cid = key + "." + signed("id", key)
-    result = {**meta, "client_id": cid, "grant_types": ["authorization_code"], "response_types": ["code"]}
+    result = {**meta, "client_id": cid, "response_types": ["code"]}
     if method != "none":
         result.update(client_secret=signed("secret", cid), client_secret_expires_at=0)
     return result
@@ -92,6 +101,15 @@ def client_info(cid):
     if not hmac.compare_digest(mac, signed("id", key)):
         raise OAuthError("invalid_client")
     return json.loads(base64.urlsafe_b64decode(key + "=" * (-len(key) % 4)))[1]
+
+
+def scope_set(value):
+    if not isinstance(value, str):
+        raise OAuthError("invalid_scope")
+    scopes = set(value.split(" "))
+    if scopes - {READ, DRAFT, OFFLINE} or not scopes.intersection({READ, DRAFT}):
+        raise OAuthError("invalid_scope")
+    return scopes
 
 
 def auth_params(params):
@@ -110,22 +128,24 @@ def auth_params(params):
         raise OAuthError("invalid_target")
     # Without a requested scope the consent screen offers both, with only read preselected.
     scope = params.get("scope", READ + " " + DRAFT)
-    if not isinstance(scope, str) or not scope.strip() or set(scope.split()) - {READ, DRAFT}:
+    scopes = scope_set(scope)
+    # Existing signed registrations did not record grant types. New, explicit
+    # consent is still required before such a client can receive a refresh token.
+    renewable = "refresh_token" in client.get("grant_types", GRANT_TYPES)
+    if OFFLINE in scopes and not renewable:
         raise OAuthError("invalid_scope")
-    return cid, uri, challenge, state, set(scope.split())
+    return cid, uri, challenge, state, scopes, renewable
 
 
 @dataclass
-class Grant:
+class Consent:
     address: str
     credential: bytes
     generation: str
     client: str
     provider: str
     scopes: set
-    expires: int
-    identifier: str = field(default_factory=lambda: secrets.token_urlsafe(18))
-    lock: threading.Lock = field(default_factory=threading.Lock)
+    renewable: bool
 
 
 def tool(name, description, props, required, readonly):
@@ -193,18 +213,16 @@ def run_tool(client, grant, name, args):
     return {"messages": [{key: row[key][:500] for key in fields} for row in page["messages"]], "nextCursor": page["nextCursor"]}
 
 
-def install(app, credential_version, throttle, encryption):
-    codes, tokens = {}, {}
+def install(app, credential_version, throttle, encryption, store=None):
+    store = ai_grants.Store() if store is None else store
+    codes = {}
     lock = threading.Lock()
+    tool_locks = WeakValueDictionary()
 
     def prune():
         now = time.time()
-        for key, record in list(codes.items()):
-            if record["until"] <= now:
-                del codes[key]
-        for key, grant in list(tokens.items()):
-            if grant.expires <= now:
-                del tokens[key]
+        for key in [key for key, record in codes.items() if record["until"] <= now]:
+            del codes[key]
 
     def unauthorized():
         response = jsonify(error="invalid_token")
@@ -214,14 +232,23 @@ def install(app, credential_version, throttle, encryption):
 
     @app.errorhandler(OAuthError)
     def oauth_error(exc):
+        if str(exc) == "invalid_client" and request.headers.get("Authorization", "").lower().startswith("basic "):
+            return jsonify(error="invalid_client"), 401, {"WWW-Authenticate": 'Basic realm="Veyro Mail"'}
         return jsonify(error=str(exc)), 400
+
+    @app.errorhandler(ai_grants.StoreUnavailable)
+    def unavailable(_exc):
+        return jsonify(error="temporarily_unavailable"), 503
+
+    @app.errorhandler(ai_grants.StoreFull)
+    def too_many(_exc):
+        return jsonify(error="Fjern en tidligere AI-forbindelse og prøv igen."), 409
 
     @app.get("/api/ai/connections")
     def connections():
-        with lock:
-            prune()
-            items = [dict(id=t.identifier, provider=t.provider, scopes=sorted(t.scopes), expires=t.expires)
-                     for t in tokens.values() if t.address == g.session.email]
+        items = store.connections(g.session.email)
+        for item in items:
+            item["scopes"] = sorted(set(item["scopes"]) & {READ, DRAFT})
         return jsonify(connections=items)
 
     @app.post("/api/ai/revoke")
@@ -229,10 +256,7 @@ def install(app, credential_version, throttle, encryption):
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or not isinstance(data.get("id"), str):
             raise MailError("Ugyldig forbindelse.")
-        with lock:
-            for key, grant in list(tokens.items()):
-                if grant.identifier == data["id"] and grant.address == g.session.email:
-                    del tokens[key]
+        store.disconnect(g.session.email, data["id"])
         return jsonify(ok=True)
 
     @app.post("/api/ai/authorize")
@@ -240,11 +264,12 @@ def install(app, credential_version, throttle, encryption):
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             raise OAuthError("invalid_request")
-        cid, uri, challenge, state, scopes = auth_params(data.get("params"))
+        cid, uri, challenge, state, scopes, renewable = auth_params(data.get("params"))
         provider = platform(uri)
         action = data.get("action")
         if action == "review":
-            return jsonify(provider=provider, callback=uri, scopes=sorted(scopes), email=g.session.email, hours=TTL // 3600)
+            return jsonify(provider=provider, callback=uri, scopes=sorted(scopes - {OFFLINE}),
+                           email=g.session.email, renewable=renewable)
         throttle(("ai-consent", g.session.email), 30, 300)
         response = {"iss": ISSUER}
         if state:
@@ -253,17 +278,21 @@ def install(app, credential_version, throttle, encryption):
             response["error"] = "access_denied"
         elif action == "allow":
             chosen = data.get("scopes")
-            if not isinstance(chosen, list) or not chosen or not all(isinstance(s, str) and s in scopes for s in chosen):
+            if not isinstance(chosen, list) or not chosen or not all(isinstance(s, str) and s in scopes - {OFFLINE} for s in chosen):
                 raise OAuthError("invalid_scope")
-            grant = Grant(g.session.email, g.session.secret, g.session.generation, cid, provider,
-                          set(chosen), int(time.time() + TTL))
+            if renewable and data.get("persistent") is not True:
+                return jsonify(error="Åbn godkendelsen igen for at se adgangens varighed."), 409
+            granted = set(chosen)
+            if OFFLINE in scopes:
+                granted.add(OFFLINE)
+            grant = Consent(g.session.email, g.session.secret, g.session.generation, cid, provider, granted, renewable)
             code = secrets.token_urlsafe(36)
             with lock:
                 prune()
                 if not g.session.secret:
                     raise MailError("Log ind igen.", 401)
-                active = [item["grant"] for item in codes.values()] + list(tokens.values())
-                if sum(t.address == grant.address for t in active) >= 24:
+                pending = sum(item["grant"].address == grant.address for item in codes.values())
+                if pending + len(store.connections(grant.address)) >= 24:
                     raise MailError("Fjern en tidligere AI-forbindelse og prøv igen.", 409)
                 codes[digest(code)] = {"until": time.time() + 120, "grant": grant, "challenge": challenge, "uri": uri}
             response["code"] = code
@@ -279,14 +308,16 @@ def install(app, credential_version, throttle, encryption):
             raise OAuthError("invalid_client_metadata")
         return jsonify(new_client(data)), 201
 
-    @app.post("/api/ai/protocol/token")
-    def exchange():
-        throttle(("ai-token", g.ip), 120, 300)
+    def authenticated_client():
         data = request.form
-        if data.get("grant_type") != "authorization_code":
-            raise OAuthError("unsupported_grant_type")
+        if any(len(data.getlist(name)) != 1 for name in data):
+            raise OAuthError("invalid_request")
         basic = request.authorization
         use_basic = basic is not None and basic.type == "basic"
+        if request.headers.get("Authorization") and not use_basic:
+            raise OAuthError("invalid_client")
+        if use_basic and ("client_secret" in data or data.get("client_id", basic.username) != basic.username):
+            raise OAuthError("invalid_client")
         cid = basic.username if use_basic else data.get("client_id")
         client = client_info(cid)
         method = client["token_endpoint_auth_method"]
@@ -297,8 +328,30 @@ def install(app, credential_version, throttle, encryption):
                 raise OAuthError("invalid_client")
         elif use_basic or "client_secret" in data:
             raise OAuthError("invalid_client")
+        return cid, client
+
+    @app.post("/api/ai/protocol/token")
+    def exchange():
+        throttle(("ai-token", g.ip), 120, 300)
+        data = request.form
+        if data.get("grant_type") not in GRANT_TYPES:
+            raise OAuthError("unsupported_grant_type")
+        cid, client = authenticated_client()
+        if data.get("resource", RESOURCE) != RESOURCE:
+            raise OAuthError("invalid_target")
+        if data["grant_type"] == "refresh_token":
+            if "refresh_token" not in client.get("grant_types", GRANT_TYPES):
+                raise OAuthError("unauthorized_client")
+            scopes = scope_set(data["scope"]) if "scope" in data else None
+            try:
+                result = store.refresh(data.get("refresh_token", ""), cid, RESOURCE, scopes, credential_version=credential_version)
+            except ai_grants.StoreScopeError:
+                raise OAuthError("invalid_scope") from None
+            if result is None:
+                raise OAuthError("invalid_grant")
+            return jsonify(result)
         verifier = data.get("code_verifier", "")
-        if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier) or data.get("resource", RESOURCE) != RESOURCE:
+        if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier):
             raise OAuthError("invalid_grant")
         key = digest(data.get("code", ""))
         with lock:
@@ -308,18 +361,22 @@ def install(app, credential_version, throttle, encryption):
             if (not record or cid != record["grant"].client or record["uri"] != data.get("redirect_uri")
                     or not hmac.compare_digest(record["challenge"], challenge)):
                 raise OAuthError("invalid_grant")
-            grant = codes.pop(key)["grant"]
-            access = secrets.token_urlsafe(40)
-            tokens[digest(access)] = grant
-        return jsonify(access_token=access, token_type="Bearer", expires_in=max(1, grant.expires - int(time.time())),
-                       scope=" ".join(sorted(grant.scopes)))
+            grant = record["grant"]
+            if credential_version(grant.address) != grant.generation:
+                del codes[key]
+                raise OAuthError("invalid_grant")
+            result = store.issue(grant.address, encryption.decrypt(grant.credential), grant.generation, cid,
+                                 grant.provider, grant.scopes, RESOURCE, renewable=grant.renewable)
+            del codes[key]
+        return jsonify(result)
 
     @app.post("/api/ai/protocol/revoke")
     def revoke_token():
         throttle(("ai-disconnect", g.ip), 120, 300)
-        key = digest(request.form.get("token", ""))
-        with lock:
-            tokens.pop(key, None)
+        cid, _ = authenticated_client()
+        if not request.form.get("token"):
+            raise OAuthError("invalid_request")
+        store.revoke(request.form["token"], cid)
         return "", 200
 
     def rpc_error(rid, code, message, status=200):
@@ -330,20 +387,21 @@ def install(app, credential_version, throttle, encryption):
         auth = request.headers.get("Authorization", "")
         if not re.fullmatch(r"Bearer [A-Za-z0-9_-]{54}", auth, re.IGNORECASE | re.ASCII):
             return unauthorized()
-        key = digest(auth.split()[1])
-        with lock:
-            prune()
-            grant = tokens.get(key)
-        if not grant:
+        access = auth.split()[1]
+        stored = store.access(access, RESOURCE)
+        if not stored:
             return unauthorized()
+        # Only a tool call needs a mailbox password. Drop it from the initial
+        # lookup used for discovery, permission checks and request dispatch.
+        del stored["password"]
+        grant = SimpleNamespace(**stored)
         if request.method != "POST":
             return "", 405, {"Allow": "POST"}
         if request.headers.get("MCP-Protocol-Version", VERSIONS[0]) not in VERSIONS:
             return rpc_error(None, -32600, "Protocol version is not supported.", 400)
         throttle(("ai-call", grant.address), 180, 300)
         if credential_version(grant.address) != grant.generation:
-            with lock:
-                tokens.pop(key, None)
+            store.disconnect(grant.address, grant.identifier)
             return unauthorized()
         data = request.get_json(silent=True)
         if not isinstance(data, dict) or data.get("jsonrpc") != "2.0":
@@ -374,13 +432,17 @@ def install(app, credential_version, throttle, encryption):
                 return jsonify(jsonrpc="2.0", id=rid, result={"isError": True,
                                "content": [{"type": "text", "text": "This mailbox permission has not been granted."}],
                                "_meta": {"mcp/www_authenticate": [challenge]}})
-            if not grant.lock.acquire(timeout=10):
+            with lock:
+                tool_lock = tool_locks.setdefault(grant.identifier, threading.Lock())
+            if not tool_lock.acquire(timeout=10):
                 return rpc_error(rid, -32000, "Mailbox is busy. Try again later.")
             try:
-                with lock:
-                    if tokens.get(key) is not grant or grant.expires <= time.time():
-                        return unauthorized()
-                client = mailstore.connect(grant.address, encryption.decrypt(grant.credential).decode())
+                # A revocation or rotation while waiting for another tool call
+                # must take effect before opening this request's IMAP connection.
+                current = store.access(access, RESOURCE)
+                if not current:
+                    return unauthorized()
+                client = mailstore.connect(grant.address, current.pop("password"))
                 try:
                     value = run_tool(client, grant, params.get("name"), params.get("arguments", {}))
                 finally:
@@ -391,7 +453,7 @@ def install(app, credential_version, throttle, encryption):
             except Exception:
                 result = {"isError": True, "content": [{"type": "text", "text": "Mailbox temporarily unavailable."}]}
             finally:
-                grant.lock.release()
+                tool_lock.release()
         else:
             return rpc_error(rid, -32601, "Method not found.")
         return jsonify(jsonrpc="2.0", id=rid, result=result)
@@ -399,9 +461,8 @@ def install(app, credential_version, throttle, encryption):
     def revoke_mailbox(address):
         # Remove outstanding codes too, so reactivating a mailbox cannot revive its grants.
         with lock:
-            for key in [k for k, grant in tokens.items() if grant.address == address]:
-                del tokens[key]
             for key in [k for k, item in codes.items() if item["grant"].address == address]:
                 del codes[key]
+            store.revoke_account(address)
 
     return revoke_mailbox
