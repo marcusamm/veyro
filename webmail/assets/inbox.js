@@ -80,6 +80,9 @@
   let listRequest, detailRequest, folderRequest, retryList, searchTimer, noticeTimer;
   let sending = false;
   let sendAttempt = null;
+  let draftFiles = [];
+  const maxDraftFiles = 30;
+  const maxDraftFileBytes = 16 * 1024 * 1024;
   let catalog = {labels:[], hidden:[], pending:[]};
   let readerItem = null, senderFilter = '', availableLabels = [];
   let pendingLink = new URLSearchParams(location.hash.slice(1));
@@ -129,7 +132,9 @@
     toggleSchedule(false);
     reply = null; sendAttempt = null;
     byId('forward-files').hidden = true;
-    byId('body').required = true;
+    draftFiles = [];
+    renderDraftFiles();
+    setError('attachment-error');
     setError('send-error');
   }
   function revealPassword(visible) {
@@ -173,7 +178,9 @@
   }
   function loggedIn(data) {
     if (!data.email || !data.csrfToken) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
-    session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: data.canManageLabels === true};
+    session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: data.canManageLabels === true,
+      canSendAttachments: data.capabilities?.sendAttachments === true};
+    updateAttachmentPicker();
     byId('open-recovery-settings').hidden = data.canManageRecovery === false;
     byId('open-administration').hidden = data.canManageOrganizations !== true;
     if (forgotDialog.open) forgotDialog.close();
@@ -1400,8 +1407,79 @@
       if (detailRequest === request) detailRequest = null;
     }
   }
+  function renderDraftFiles() {
+    const list = byId('draft-files');
+    list.replaceChildren(...draftFiles.map(({file}, index) => {
+      const row = node('li');
+      const remove = node('button', 'icon-button');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Fjern ' + file.name);
+      remove.title = 'Fjern ' + file.name;
+      remove.append(icon('close'));
+      remove.onclick = () => {
+        if (sending) return;
+        draftFiles.splice(index, 1);
+        sendAttempt = null;
+        setError('attachment-error');
+        renderDraftFiles();
+        const buttons = list.querySelectorAll('button');
+        (buttons[index] || buttons[index - 1] || byId('attach-files')).focus();
+      };
+      row.append(node('span', 'filename', file.name), node('span', 'filesize', sizeText(file.size)), remove);
+      return row;
+    }));
+    list.hidden = !draftFiles.length;
+    byId('body').required = !draftFiles.length && reply?.kind !== 'attachment';
+  }
+  function updateAttachmentPicker() {
+    const supported = session?.canSendAttachments === true;
+    byId('attach-files').disabled = byId('attachment-input').disabled = sending || !supported;
+    byId('attachment-limit').textContent = supported ? 'Maks. 30 filer og 16 MiB i alt' : 'Vedhæftninger er midlertidigt utilgængelige.';
+  }
+  async function refreshAttachmentCapability(owner) {
+    let data;
+    try { data = await api('session'); }
+    catch (error) {
+      if (session === owner) { owner.canSendAttachments = false; updateAttachmentPicker(); }
+      throw error;
+    }
+    if (session !== owner) return false;
+    if (data.email !== owner.email || data.csrfToken !== owner.csrfToken) {
+      loggedOut('Postkassen er skiftet. Log ind igen.');
+      return false;
+    }
+    owner.canSendAttachments = data.capabilities?.sendAttachments === true;
+    updateAttachmentPicker();
+    return owner.canSendAttachments;
+  }
+  byId('attach-files').onclick = () => { if (session?.canSendAttachments) byId('attachment-input').click(); };
+  byId('attachment-input').onchange = event => {
+    const picked = Array.from(event.target.files);
+    event.target.value = '';
+    if (!session?.canSendAttachments || sending || !picked.length) return;
+    if (picked.some(file => !file.name.trim() || file.name === '.' || file.name === '..' ||
+        Array.from(file.name).length > 255 || /[\x00-\x1f\x7f/\\]/.test(file.name)))
+      return setError('attachment-error', 'Et filnavn er ugyldigt. Omdøb filen og vælg den igen. Det seneste valg blev ikke tilføjet.');
+    if (draftFiles.length + picked.length > maxDraftFiles)
+      return setError('attachment-error', 'Du kan vedhæfte højst 30 filer. Det seneste valg blev ikke tilføjet.');
+    const total = draftFiles.reduce((sum, item) => sum + item.file.size, 0) + picked.reduce((sum, file) => sum + file.size, 0);
+    if (total > maxDraftFileBytes)
+      return setError('attachment-error', 'De vedhæftede filer må højst fylde 16 MiB i alt. Det seneste valg blev ikke tilføjet.');
+    for (const file of picked) draftFiles.push({file, content: null});
+    sendAttempt = null;
+    setError('attachment-error');
+    renderDraftFiles();
+  };
+  function readDraftFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.slice(reader.result.lastIndexOf(',') + 1));
+      reader.onerror = reader.onabort = () => reject(new ApiError('Kunne ikke læse ' + file.name + '. Fjern filen og vælg den igen.', 400));
+      reader.readAsDataURL(file);
+    });
+  }
   function hasDraft() {
-    return Boolean(reply || byId('recipient').value || byId('cc').value || byId('subject').value || byId('body').value);
+    return Boolean(reply || draftFiles.length || byId('recipient').value || byId('cc').value || byId('subject').value || byId('body').value);
   }
   async function composeAction(target, kind) {
     const {source, owner} = target;
@@ -1449,6 +1527,7 @@
     }
     const titles = {reply: 'Svar på mail', replyAll: 'Svar alle', forward: 'Videresend mail', attachment: 'Videresend som vedhæftet fil', copy: 'Rediger som ny mail'};
     byId('compose-title').textContent = reply ? titles[reply.kind] : 'Ny mail';
+    if (session && !session.canSendAttachments) refreshAttachmentCapability(session).catch(() => {});
     byId('composer').showModal();
     (byId('recipient').value ? byId('body') : byId('recipient')).focus();
   }
@@ -1486,18 +1565,37 @@
     if (reply?.kind === 'reply' || reply?.kind === 'replyAll') { input.replyToId = reply.id; input.replyToFolder = reply.folder; }
     if (reply?.kind === 'attachment') input.forwardAttachment = {id: reply.id, folder: reply.folder};
     if (reply?.files) input.forwardFiles = {id: reply.id, folder: reply.folder};
-    if (!input.to || !input.text.trim() && !input.forwardAttachment) return setError('send-error', 'Udfyld modtager og besked.');
+    if (!input.to || !input.text.trim() && !input.forwardAttachment && !draftFiles.length)
+      return setError('send-error', 'Angiv en modtager, og skriv en besked eller vedhæft en fil.');
     const schedule = !byId('schedule-controls').hidden;
     const at = schedule ? Math.floor(new Date(byId('schedule-at').value).getTime()/1000) : null;
     if (schedule && !(at > Date.now()/1000 && at <= Date.now()/1000 + 30*86400)) return setError('send-error', 'Vælg et tidspunkt inden for de næste 30 dage.');
     const body = schedule ? {at, message:input} : input;
     const payload = JSON.stringify(body);
     if (sendAttempt?.payload !== payload) sendAttempt = {payload, key: crypto.randomUUID()};
+    const owner = session;
+    const files = draftFiles;
     sending = true; setError('send-error');
+    byId('send-label').textContent = schedule ? 'Planlægger …' : 'Sender …';
     const controls = Array.from(byId('draft').elements);
     controls.forEach(el => { el.disabled = true; });
     try {
-      const result = await api(schedule ? 'scheduled' : 'send', {method: 'POST', body, idempotencyKey: sendAttempt.key});
+      if (files.length) {
+        let supported;
+        try { supported = await refreshAttachmentCapability(owner); }
+        catch { supported = false; }
+        if (session !== owner || files !== draftFiles) return;
+        if (!supported) throw new ApiError('Mailserveren kunne ikke bekræfte støtte til vedhæftninger. Dine filer ligger stadig i kladden. Prøv igen.', 503);
+        input.attachments = [];
+        for (const item of files) {
+          if (item.content === null) item.content = await readDraftFile(item.file);
+          if (session !== owner || files !== draftFiles) return;
+          input.attachments.push({filename:item.file.name, content:item.content});
+        }
+      }
+      const result = await api(schedule ? 'scheduled' : 'send', {method: 'POST',
+        body: files.length ? {attachmentSubmission:body} : body, idempotencyKey: sendAttempt.key});
+      if (session !== owner || files !== draftFiles) return;
       if (schedule) {
         if (!result.id) throw new ApiError('Planlægningen kunne ikke bekræftes. Kontrollér listen Planlagt.',502);
         resetDraft(); byId('composer').close();
@@ -1512,8 +1610,13 @@
       notify(notices.join(' '));
       if (folder?.role === 'sent') loadList();
     } catch (error) {
-      if (session) setError('send-error', error instanceof ApiError ? message(error) : 'Forbindelsen blev afbrudt under afsendelse. Tjek Sendt, før du prøver igen.');
-    } finally { sending = false; controls.forEach(el => { el.disabled = false; }); }
+      if (session === owner && files === draftFiles) setError('send-error', error instanceof ApiError ? message(error) : 'Forbindelsen blev afbrudt under afsendelse. Tjek Sendt, før du prøver igen.');
+    } finally {
+      sending = false;
+      controls.forEach(el => { el.disabled = false; });
+      updateAttachmentPicker();
+      byId('send-label').textContent = byId('schedule-controls').hidden ? 'Send mail' : 'Planlæg afsendelse';
+    }
   };
   window.addEventListener('beforeunload', event => {
     if (session && hasDraft()) { event.preventDefault(); event.returnValue = ''; }

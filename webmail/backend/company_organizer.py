@@ -2,10 +2,12 @@
 import base64
 from contextlib import closing, contextmanager
 import email.policy
+from email.generator import BytesGenerator
 from email.parser import BytesHeaderParser
 from email.utils import getaddresses
 import hashlib
 import hmac
+import io
 import json
 import os
 from pathlib import Path
@@ -16,10 +18,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import uuid
 
 from cryptography.fernet import Fernet
-from mailstore import MailError
+from mailstore import MailError, MAX_OUTGOING_BYTES, scan_outgoing
 
 DAY = 86400
-MAX_MAIL_BYTES = 24 * 1024 * 1024
+MAX_MAIL_BYTES = MAX_OUTGOING_BYTES
 KEY_FILE = "/run/veyro/remembered-session-key"
 DB_FILE = "/var/lib/veyro-webmail/scheduled.sqlite3"
 
@@ -91,13 +93,25 @@ class Schedule:
         if not now < due <= now + 30*DAY:
             raise MailError("Vælg et tidspunkt inden for de næste 30 dage.")
         msg, recipients = prepare()
-        raw = msg.as_bytes()
-        if len(raw) > MAX_MAIL_BYTES:
-            raise MailError("Mailen er for stor til planlagt afsendelse.", 413)
         ident = str(uuid.uuid4())
         head = dict(id=ident, address=address, generation=generation, password=password, recipients=recipients)
-        delivery = cipher.encrypt(json.dumps(head).encode() + b"\n" + raw)
+        if data.get("attachments"):
+            head["uploadedFiles"] = True
         summary = cipher.encrypt(json.dumps(dict(id=ident, address=address, subject=str(msg["Subject"] or ""), to=str(msg["To"]))).encode())
+        # Serialize directly behind the encrypted envelope header: a separate
+        # multi-megabyte MIME buffer and concatenated copy would outgrow the guest.
+        with io.BytesIO() as content:
+            content.write(json.dumps(head).encode() + b"\n")
+            body_offset = content.tell()
+            BytesGenerator(content, policy=msg.policy, mangle_from_=False).flatten(msg)
+            del msg
+            if content.tell() - body_offset > MAX_MAIL_BYTES:
+                raise MailError("Mailen er for stor til planlagt afsendelse.", 413)
+            plaintext = content.getvalue()
+        if head.get("uploadedFiles"):
+            scan_outgoing(memoryview(plaintext)[body_offset:])
+        delivery = cipher.encrypt(plaintext)
+        del plaintext
         with self.connection() as db:
             old = previous(db)
             if old:
@@ -108,7 +122,10 @@ class Schedule:
             stored = db.execute("SELECT COALESCE(SUM(length(delivery)),0) FROM scheduled").fetchone()[0]
             if stored + len(delivery) > 180 * 1024 * 1024:
                 raise MailError("Der er ikke plads til flere planlagte mails lige nu.", 503)
-            db.execute("INSERT INTO scheduled VALUES(?,?,?,?,?,'pending',?,?,?)", (ident,owner,key,digest,due,now,summary,delivery))
+            inserted = db.execute("INSERT INTO scheduled VALUES(?,?,?,?,?,'pending',?,?,zeroblob(?))",
+                                  (ident,owner,key,digest,due,now,summary,len(delivery)))
+            with db.blobopen("scheduled", "delivery", inserted.lastrowid) as blob:
+                blob.write(delivery)
         return dict(id=ident,status="pending")
 
     def listing(self, address, generation):
@@ -151,16 +168,21 @@ class Schedule:
             # Commit the single claim and erase the on-disk credentials before SMTP.
             # A crash after SMTP acceptance is indistinguishable from a lost reply.
             db.execute("UPDATE scheduled SET status='sending',delivery=NULL,updated=? WHERE id=?", (now,row["id"]))
+        ident, owner, encrypted = row["id"], row["owner"], row["delivery"]
+        del row
         status = "failed"
         try:
-            header, raw = cipher.decrypt(row["delivery"]).split(b"\n", 1)
+            plaintext = cipher.decrypt(encrypted)
+            del encrypted
+            header, raw = plaintext.split(b"\n", 1)
+            del plaintext
             head = json.loads(header)
-            if head["id"] == row["id"] and self.account_index(index,head["address"],head["generation"]) == row["owner"]:
+            if head["id"] == ident and self.account_index(index,head["address"],head["generation"]) == owner:
                 status = send(head, raw)
         finally:
             with self.connection() as db:
                 db.execute("UPDATE scheduled SET status=?,updated=? WHERE id=? AND status='sending'",
-                           (status,int(self.clock()),row["id"]))
+                           (status,int(self.clock()),ident))
         return True
 
 

@@ -203,6 +203,13 @@ dialog::backdrop { background: rgb(37 32 23 / 37%); }
 #back-to-login { margin-top: .5rem; }
 #password-draft-note,#login-status { color: #634423; background: #faf2e8; padding: .55rem .7rem; border-radius: .35rem; }
 #draft textarea { min-height: 8rem; line-height: 1.55; resize: vertical; }
+.compose-files { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .75rem; margin-top: .8rem; }
+.compose-files .file-note { margin: 0; }
+#draft-files { list-style: none; margin: .55rem 0 0; padding: 0; }
+#draft-files li { display: flex; align-items: center; gap: .6rem; padding: .2rem .15rem; border-bottom: 1px solid var(--line); font-size: .88rem; }
+#draft-files .filename { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#draft-files .filesize { color: var(--muted); white-space: nowrap; }
+#draft-files .icon-button { width: 2.3rem; height: 2.3rem; min-height: 2.3rem; }
 .compose-foot { margin-top: 1rem; }
 .text-button { font-size: .8rem; color: var(--muted); }
 .error { margin: .8rem 0 0; color: #a1371c; }

@@ -126,6 +126,13 @@ def antivirus(client, uid, size):
     """Scan every stored octet (including MIME attachments) via a loopback-only daemon."""
     if type(size) is not int or not 0 < size <= MAX_SCAN:
         return "unknown", SCAN_LIMIT
+    def fetch_message():
+        return client.fetch([uid], [f"BODY.PEEK[]<0.{size}>"]).get(uid, {}).get(b"BODY[]<0>")
+    return scan_content(fetch_message, size)
+
+
+def scan_content(get_bytes, size):
+    """Stream bounded, caller-supplied bytes to the configured local antivirus."""
     if not SCAN_SLOTS.acquire(blocking=False):
         return "unknown", SCANNER_UNAVAILABLE
     try:
@@ -136,8 +143,8 @@ def antivirus(client, uid, size):
         if not 1 <= port <= 65535:
             return "unknown", SCANNER_UNAVAILABLE
         with socket.create_connection((str(host), port), timeout=1) as sock:
-            message = client.fetch([uid], [f"BODY.PEEK[]<0.{size}>"]).get(uid, {}).get(b"BODY[]<0>")
-            if not isinstance(message, bytes) or len(message) != size:
+            message = get_bytes()
+            if not isinstance(message, (bytes, memoryview)) or len(message) != size:
                 return "unknown", SCAN_LIMIT
             # Socket reads/writes share one deadline, even if the daemon dribbles data.
             deadline = time.monotonic() + 6

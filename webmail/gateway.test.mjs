@@ -29,6 +29,17 @@ function mockBackend(response) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Veyro Mail gateway', () => {
+  it('reports the deployed API revision on the session probe', async () => {
+    const {fetch} = setup();
+    const revision = 'ab'.repeat(20);
+    const response = value => Response.json({error:'Log ind igen.'}, {status:401, headers:{'X-Veyro-Mail-Revision':value}});
+    mockBackend(response(revision));
+    const session = await fetch('/api/session');
+    expect(session.status).toBe(401);
+    expect(session.headers.get('X-Veyro-Mail-Revision')).toBe(revision);
+    mockBackend(response('unknown'));
+    expect((await fetch('/api/session')).headers.has('X-Veyro-Mail-Revision')).toBe(false);
+  });
   it('requires mailbox authentication for labels, schedules and subscriptions', async () => {
     const { fetch } = setup();
     const upstream = vi.fn(async () => Response.json({ok:true}));
@@ -305,10 +316,25 @@ describe('Veyro Mail gateway', () => {
     expect(result.headers.get('Set-Cookie')).toContain('__Host-veyro_session=' + sessionValue);
   });
 
+  it.each(['/api/send', '/api/scheduled'])('accepts a signed-in attachment upload and checks the declared limit at %s', async path => {
+    const { fetch } = setup();
+    const upstream = mockBackend(Response.json({ok:true}));
+    const headers = {Origin:publicOrigin, 'Content-Type':'application/json', 'X-CSRF-Token':csrfToken};
+    const body = JSON.stringify({attachments:[{filename:'note.txt', content:'YWJj'.repeat(70000)}]});
+    expect((await fetch(path, {method:'POST', headers, body})).status).toBe(401);
+    const signed = {...headers, Cookie:`__Host-veyro_session=${sessionValue}`};
+    expect((await fetch(path, {method:'POST', headers:{...signed, 'Content-Length':String(24*1024*1024+1)}, body})).status).toBe(413);
+    expect(upstream).not.toHaveBeenCalled();
+    const response = await fetch(path, {method:'POST', headers:{...signed, 'Content-Length':String(body.length)}, body});
+    expect(response.status).toBe(200);
+    expect(await new Response(upstream.mock.calls[0][1].body).text()).toBe(body);
+  });
+
   it('requires a CSRF header on signed-in mutations and forwards it only to the mail API', async () => {
     const { fetch } = setup();
     const upstream = mockBackend(Response.json({ ok: true }));
     const headers = { Origin: publicOrigin, 'Content-Type': 'application/json' };
+    headers.Cookie = `__Host-veyro_session=${sessionValue}`;
     const missing = await fetch('/api/send', { method: 'POST', headers, body: '{}' });
     expect(missing.status).toBe(403);
     expect(upstream).not.toHaveBeenCalled();

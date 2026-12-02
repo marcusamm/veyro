@@ -33,6 +33,12 @@ const teamRead = new RegExp('^/api/team/(?:bootstrap|messages|posts|files|files/
 const teamWrite = new RegExp('^/api/team/(?:channels|messages|read|posts|files|messages/' + teamId + '/delete|posts/' + teamId + '/(?:update|delete)|files/' + teamId + '/delete)$');
 const sessionName = '__Host-veyro_session';
 const maxBody = 256 * 1024;
+const submissionPaths = new Set(['/api/send', '/api/scheduled']);
+const uploadLimits = new Map([
+  ['/api/team/files', 7 * 1024 * 1024],
+  ['/api/send', 24 * 1024 * 1024],
+  ['/api/scheduled', 24 * 1024 * 1024],
+]);
 
 interface Env {
   WEBMAIL_ENABLED?: string;
@@ -90,15 +96,15 @@ async function proxy(req: Request, env: Env, url: URL, write: boolean) {
   if (write) {
     if (req.headers.get('Origin') !== webOrigin) return apiError(req, 'Ugyldig oprindelse.', 403);
     if (req.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return apiError(req, 'Send data som JSON.', 415);
-    const bodyLimit = url.pathname === '/api/team/files' ? 7 * 1024 * 1024 : maxBody;
+    const bodyLimit = uploadLimits.get(url.pathname) ?? maxBody;
     if (Number(req.headers.get('Content-Length')) > bodyLimit) return apiError(req, 'Beskeden er for stor.', 413);
-    if ((accountWrites.has(url.pathname) || messageWrite.test(url.pathname)) && !headers.has('Cookie')) return apiError(req, 'Log ind igen.', 401);
+    if ((accountWrites.has(url.pathname) || messageWrite.test(url.pathname) || submissionPaths.has(url.pathname)) && !headers.has('Cookie')) return apiError(req, 'Log ind igen.', 401);
     if (url.pathname !== '/api/login' && url.pathname !== recoveryRequest) {
       const csrf = req.headers.get('X-CSRF-Token');
       if (!csrf || csrf.length > 256) return apiError(req, 'Log ind igen.', 403);
       headers.set('X-CSRF-Token', csrf);
     }
-    if (url.pathname === '/api/send' || url.pathname === '/api/scheduled') {
+    if (submissionPaths.has(url.pathname)) {
       const operationId = req.headers.get('Idempotency-Key');
       if (operationId !== null) {
         if (!/^[A-Za-z0-9_-]{16,100}$/.test(operationId)) return apiError(req, 'Ugyldig afsendelsesnøgle.', 400);
@@ -135,6 +141,10 @@ async function proxy(req: Request, env: Env, url: URL, write: boolean) {
       const disposition = upstream.headers.get('Content-Disposition');
       out.set('Content-Disposition', disposition?.startsWith('attachment;') ? disposition : 'attachment');
       out.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    }
+    if (url.pathname === '/api/session') {
+      const revision = upstream.headers.get('X-Veyro-Mail-Revision');
+      if (revision && /^[a-f0-9]{40}$/.test(revision)) out.set('X-Veyro-Mail-Revision', revision);
     }
     const cookie = upstream.headers.get('Set-Cookie');
     if (url.pathname !== recoveryRequest && cookie?.startsWith(sessionName + '=') && !/[,;]\s*domain=/i.test(cookie)) out.set('Set-Cookie', cookie);

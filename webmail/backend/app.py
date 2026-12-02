@@ -36,6 +36,7 @@ from mailstore import MailError
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
+LARGE_OUTGOING = threading.BoundedSemaphore(1)
 ORIGIN = os.environ["WEBMAIL_ORIGIN"]
 STAFF = {address.strip().lower() for address in os.environ["WEBMAIL_STAFF"].split(",") if address.strip()}
 ORGANIZATION_ADMIN = "marcus@veyro.dk"
@@ -192,10 +193,12 @@ def credential_version(address):
 
 @app.before_request
 def gateway():
-    # Only the authenticated document endpoint accepts base64-encoded 5 MiB files.
-    # All other endpoints retain the default 256 KiB limit.
-    if request.path == "/api/team/files" and request.method == "POST":
-        request.max_content_length = team.UPLOAD_LIMIT
+    # Keep the ordinary request limit for routes that do not accept file uploads.
+    if request.method == "POST":
+        if request.path == "/api/team/files":
+            request.max_content_length = team.UPLOAD_LIMIT
+        elif request.path in {"/api/send", "/api/scheduled"}:
+            request.max_content_length = mailstore.MAX_OUTGOING_BYTES
     token = Path("/run/veyro/origin-token").read_text().strip()
     if len(token) < 48 or not safe_equal(request.headers.get("X-Veyro-Origin-Token"), token):
         raise MailError("Adgang afvist.", 403)
@@ -284,6 +287,10 @@ def privacy(response):
     response.headers["Cache-Control"] = "no-store, private"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    if request.path == "/api/session":
+        revision = os.environ.get("VEYRO_MAIL_RELEASE", "")
+        if re.fullmatch(r"[a-f0-9]{40}", revision):
+            response.headers["X-Veyro-Mail-Revision"] = revision
     return response
 
 
@@ -314,11 +321,38 @@ def unexpected(exc):
     return jsonify(error="Mailserveren kunne ikke besvare forespørgslen."), 502
 
 
-def payload():
-    data = request.get_json(silent=True)
+def reserve_large_outgoing():
+    if not g.get("large_outgoing"):
+        if not LARGE_OUTGOING.acquire(timeout=0.25):
+            raise MailError("En stor mail behandles allerede. Prøv igen om lidt.", 503)
+        g.large_outgoing = True
+
+
+def payload(*, outgoing=False):
+    if outgoing and (request.content_length is None or request.content_length > app.config["MAX_CONTENT_LENGTH"]):
+        # Reserve memory before parsing a large JSON body.
+        reserve_large_outgoing()
+    data = request.get_json(silent=True, cache=not outgoing)
     if not isinstance(data, dict):
         raise MailError("Ugyldige data.")
+    if outgoing and "attachmentSubmission" in data:
+        # Previous origins reject this envelope: it has no top-level recipient
+        # or scheduled message and therefore cannot deliver a stripped message.
+        if set(data) != {"attachmentSubmission"} or not isinstance(data["attachmentSubmission"], dict):
+            raise MailError("Ugyldig afsendelse med vedhæftede filer.")
+        data = data["attachmentSubmission"]
+    if outgoing:
+        message = data.get("message") if request.path == "/api/scheduled" else data
+        if isinstance(message, dict) and (message.get("forwardAttachment") or message.get("forwardFiles")):
+            # A small JSON reference can still expand to a large message from IMAP.
+            reserve_large_outgoing()
     return data
+
+
+@app.teardown_request
+def release_outgoing(_error):
+    if g.pop("large_outgoing", False):
+        LARGE_OUTGOING.release()
 
 
 def administration_scope(address):
@@ -336,7 +370,7 @@ def public_session(s):
     except MailError:
         # A provisioning outage must not prevent employees from using their mail.
         role, domain = "none", None
-    return dict(email=s.email, csrfToken=s.csrf, canManageLabels=True, canManageRecovery=s.email in STAFF,
+    return dict(email=s.email, csrfToken=s.csrf, capabilities={"sendAttachments": True}, canManageLabels=True, canManageRecovery=s.email in STAFF,
                 canManageOrganizations=role != "none", administrationRole=role, administrationDomain=domain)
 
 
@@ -920,8 +954,8 @@ def message_action(identifier):
         with account_lock(g.session.email):
             return jsonify(mail_labels.record_message_label(
                 g.session.email, data.get("label"), lambda: operation(apply, retry=False)))
-    if data.get("action") in ("archive", "trash", "move", "category"):
-        # Concurrent category changes must replace each other's flags in order.
+    if data.get("action") in ("archive", "trash", "move", "category", "important", "unimportant"):
+        # Concurrent overrides must replace each other's flags in order.
         # A move into a folder already visited by a concurrent rename/delete
         # could otherwise leave the old label on the moved message.
         with account_lock(g.session.email):
@@ -960,7 +994,7 @@ def list_scheduled():
 
 @app.post("/api/scheduled")
 def add_scheduled():
-    body = payload()
+    body = payload(outgoing=True)
     data = body.get("message")
     throttle(("schedule", g.session.email), 40, 3600)
     def add(client):
@@ -988,8 +1022,19 @@ def submit_scheduled(head, raw):
             return "access-changed"
         client = mailstore.connect(address, head["password"])
         try:
-            msg = mailstore.BytesParser(policy=mailstore.email.policy.SMTP).parsebytes(raw)
-            msg.replace_header("Date", mailstore.formatdate(localtime=False, usegmt=True))
+            date = mailstore.formatdate(localtime=False, usegmt=True)
+            if head.get("uploadedFiles"):
+                # The queue stores our own SMTP serialization. Replace its Date
+                # field without parsing and re-encoding large MIME attachments.
+                boundary = raw.index(b"\r\n\r\n")
+                stamp = re.compile(rb"^Date: [^\r\n]+", re.MULTILINE).search(raw, 0, boundary)
+                if stamp is None:
+                    raise MailError("Den planlagte mail mangler dato.")
+                view = memoryview(raw)
+                msg = b"".join((view[:stamp.start()], b"Date: " + date.encode("ascii"), view[stamp.end():]))
+            else:
+                msg = mailstore.BytesParser(policy=mailstore.email.policy.SMTP).parsebytes(raw)
+                msg.replace_header("Date", date)
             folders = mailstore.folder_list(client)
             try:
                 result = mailstore.submit_message(client, address, head["password"], msg, head["recipients"], folders)
@@ -1008,7 +1053,11 @@ def submit_scheduled(head, raw):
 def scheduled_dispatcher():
     while True:
         try:
-            if SCHEDULED.deliver_one(submit_scheduled):
+            # Decrypting and parsing a queued MIME message needs the same memory
+            # headroom as an interactive attachment upload on the mail guest.
+            with LARGE_OUTGOING:
+                delivered = SCHEDULED.deliver_one(submit_scheduled)
+            if delivered:
                 continue
         except Exception:
             # The per-mail status is visible to its owner. Never log a MIME body,
@@ -1022,7 +1071,7 @@ threading.Thread(target=scheduled_dispatcher, daemon=True).start()
 
 @app.post("/api/send")
 def send():
-    data = payload()
+    data = payload(outgoing=True)
     supplied = request.headers.get("Idempotency-Key")
     cache_key = None
     if supplied:

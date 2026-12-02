@@ -191,6 +191,8 @@ class BodyLimits(unittest.TestCase):
         # Send headers only: this must not wait for a body or open an upstream
         # request. Caddy 2.6 otherwise turns a later proxy read failure into 502.
         for path, limit in [("/webmail-api/api/team/files", 7 * 1024 * 1024),
+                            ("/webmail-api/api/send", 24 * 1024 * 1024),
+                            ("/webmail-api/api/scheduled", 24 * 1024 * 1024),
                             ("/webmail-api/api/team/posts", 256 * 1024)]:
             with self.subTest(path=path):
                 # Other tests can leave an aborted upload reaching the upstream
@@ -227,11 +229,19 @@ class BodyLimits(unittest.TestCase):
             with self.subTest(chunked=chunked):
                 self.assertEqual(self.request("POST", "/webmail-api/api/team/files", 7 * 1024 * 1024 + 1, chunked=chunked)[0], 413)
 
+    def test_submission_routes_allow_attachments_and_bound_chunked_transfers(self):
+        for path in ("/webmail-api/api/send", "/webmail-api/api/scheduled"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request("POST", path, 24 * 1024 * 1024)[0], 200)
+                self.assertEqual(self.request("POST", path, 24 * 1024 * 1024 + 1, chunked=True)[0], 413)
+
     def test_ordinary_routes_keep_exact_256kib_limit_for_declared_and_chunked_bodies(self):
         self.assertEqual(self.request("POST", "/webmail-api/api/team/posts", 256 * 1024)[0], 200)
         for chunked in (False, True):
             for method, path in [("POST", "/webmail-api/api/team/posts"),
-                                 ("POST", "/webmail-api/api/send"),
+                                 ("PUT", "/webmail-api/api/send"),
+                                 ("POST", "/webmail-api/api/send/"),
+                                 ("POST", "/webmail-api/api/scheduled/example/cancel"),
                                  ("GET", "/webmail-api/api/team/files"),
                                  ("PUT", "/webmail-api/api/team/files"),
                                  ("POST", "/webmail-api/api/team/files/"),

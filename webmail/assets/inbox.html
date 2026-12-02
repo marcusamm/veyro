@@ -170,6 +170,13 @@
       <label for="cc">Cc</label><input id="cc" type="text" autocomplete="off" inputmode="email" maxlength="4000">
       <label for="subject">Emne</label><input id="subject" type="text" maxlength="500">
       <label for="body">Besked</label><textarea id="body" rows="8" maxlength="500000" required></textarea>
+      <div class="compose-files">
+        <button id="attach-files" type="button" disabled class="secondary" aria-describedby="attachment-limit"><span class="glyph" data-icon="clip" aria-hidden="true"></span>Vedhæft filer</button>
+        <span class="file-note" id="attachment-limit">Maks. 30 filer og 16 MiB i alt</span>
+        <input id="attachment-input" type="file" disabled multiple hidden aria-label="Vælg vedhæftede filer">
+      </div>
+      <ul id="draft-files" aria-label="Valgte vedhæftede filer" aria-live="polite" hidden></ul>
+      <p class="error" id="attachment-error" role="alert" hidden></p>
       <p id="forward-files" class="file-note" hidden></p>
       <p class="error" id="send-error" role="alert" hidden></p>
       <div id="schedule-controls" hidden><label for="schedule-at">Send på dette tidspunkt</label><input id="schedule-at" type="datetime-local"></div>

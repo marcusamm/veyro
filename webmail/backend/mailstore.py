@@ -2,6 +2,7 @@ import base64
 import binascii
 import email.policy
 import io
+import mimetypes
 import quopri
 import re
 import smtplib
@@ -28,15 +29,17 @@ TRUST_FILE = Path("/run/veyro/mailcow-public.pem")
 PAGE = 30
 MAX_ATTACHMENT = 32 * 1024 * 1024
 HEADERS = ("BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO CC REPLY-TO DATE MESSAGE-ID REFERENCES CONTENT-TYPE "
-           "CONTENT-TRANSFER-ENCODING " + " ".join(mail_categories.LIST_FIELDS) + ")]")
+           "CONTENT-TRANSFER-ENCODING " + " ".join(mail_categories.LIST_FIELDS + mail_categories.PRIORITY_FIELDS) + ")]")
 FLAGS = {"inbox", "sent", "drafts", "trash", "junk", "archive", "all"}
 LABEL_PREFIX = b"veyro-label-"
 TASK = b"veyro-task"
 MUTED = b"veyro-muted"
-IMPORTANT = b"veyro-important"
+IMPORTANT = mail_categories.IMPORTANT
 AGGREGATE_VIEWS = {"all", "starred", "important", "labels"}
 CATEGORIES = mail_categories.FLAGS
 MAX_FORWARD = 16 * 1024 * 1024
+MAX_UPLOAD_FILES = 30
+MAX_OUTGOING_BYTES = 24 * 1024 * 1024
 INLINE_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/gif": "GIF", "image/webp": "WEBP"}
 INLINE_COUNT = 16
 INLINE_SIZE = 1024 * 1024
@@ -335,7 +338,7 @@ def message_summary(row, validity, address="", parts=None, *, inbox=False):
         "replyTo": str(h.get("Reply-To") or h.get("From") or ""),
         "senderAddress": next(iter(senders), ""), "replyAddresses": replies,
         "replyAllTo": reply_all or reply_cc[:1], "replyAllCc": reply_cc if reply_all else reply_cc[1:],
-        "starred": b"\\flagged" in flags, "important": IMPORTANT in flags,
+        "starred": b"\\flagged" in flags, "important": mail_categories.important(h, flags, address),
         "labels": label_names(flags), "task": TASK in flags, "muted": MUTED in flags,
         "category": mail_categories.effective(h, flags, address, inbox),
         "date": date.isoformat() if date else "", "unread": b"\\seen" not in flags,
@@ -374,7 +377,7 @@ def list_messages(client, folder, cursor, query, *, sender="", label="", categor
     if view == "starred":
         criteria.append("FLAGGED")
     if view == "important":
-        criteria.extend(["KEYWORD", IMPORTANT])
+        criteria.extend(mail_categories.important_candidates(address))
     if view == "labels" and not label:
         raise MailError("Vælg en etiket.")
     if query:
@@ -398,8 +401,10 @@ def list_messages(client, folder, cursor, query, *, sender="", label="", categor
         flags = {flag.lower() for flag in row.get(b"FLAGS", ())}
         if inbox and not view and MUTED in flags:
             return False
-        if sender or category:
+        if sender or category or view == "important":
             h = headers(row)
+            if view == "important" and not mail_categories.important(h, flags, address):
+                return False
             if category and mail_categories.effective(h, flags, address, inbox) != category:
                 return False
             if sender and sender.casefold() not in {a.casefold() for a in addresses(h.get("From"))}:
@@ -414,11 +419,12 @@ def list_messages(client, folder, cursor, query, *, sender="", label="", categor
             criteria[0:0] = ["UID", f"1:{upper_uid-1}"]
         matches = hidden if only_snoozed and not criteria else client.search(criteria or ["ALL"], charset="UTF-8")
         candidates = sorted((uid for uid in matches if uid < upper_uid and (uid in hidden) == only_snoozed), reverse=True)
-        batch_size = 128 if category else PAGE + 1
+        screen_headers = bool(category) or view == "important"
+        batch_size = 128 if screen_headers else PAGE + 1
         for start in range(0, len(candidates), batch_size):
             batch = candidates[start:start + batch_size]
-            if category:
-                # A search can match several tabs. Check their precedence and
+            if screen_headers:
+                # A candidate may match multiple views. Check its headers and
                 # manual overrides before fetching previews or MIME structures.
                 overview = client.fetch(batch, ["FLAGS", mail_categories.FILTER_HEADERS])
                 batch = [uid for uid in batch if uid in overview and visible({**overview[uid], b"UID": uid})]
@@ -508,14 +514,22 @@ def message_action(client, source, identifier, data, folders):
         old = [flag for flag in CATEGORIES.values() if flag != new and flag in current]
         if old:
             set_flags_checked(client, uid, old, False)
+    elif action in ("important", "unimportant"):
+        current = {flag.lower() for flag in row.get(b"FLAGS", ())}
+        add, remove = ((IMPORTANT, mail_categories.UNIMPORTANT) if action == "important"
+                       else (mail_categories.UNIMPORTANT, IMPORTANT))
+        if add not in current:
+            set_flags_checked(client, uid, [add], True)
+        if remove in current:
+            set_flags_checked(client, uid, [remove], False)
     elif action in ("label", "unlabel"):
         set_flags_checked(client, uid, [label_flag(data.get("label"))], action == "label")
     else:
         flags = {"read": b"\\Seen", "unread": b"\\Seen", "task": TASK, "untask": TASK, "mute": MUTED, "unmute": MUTED,
-                 "star": b"\\Flagged", "unstar": b"\\Flagged", "important": IMPORTANT, "unimportant": IMPORTANT}
+                 "star": b"\\Flagged", "unstar": b"\\Flagged"}
         if not isinstance(action, str) or action not in flags:
             raise MailError("Ukendt handling.")
-        set_flags_checked(client, uid, [flags[action]], action in {"read", "task", "mute", "star", "important"})
+        set_flags_checked(client, uid, [flags[action]], action in {"read", "task", "mute", "star"})
     return {"ok": True}
 
 
@@ -724,7 +738,7 @@ def attachment_name(value, fallback):
     return re.sub(r"[\x00-\x1f\x7f]", "_", name)[:150] or fallback
 
 
-def forwarded_parts(client, msg, data):
+def forwarded_parts(client, msg, data, remaining):
     original = data.get("forwardAttachment")
     files = data.get("forwardFiles")
     if original is None and files is None:
@@ -737,8 +751,8 @@ def forwarded_parts(client, msg, data):
         size = client.fetch([uid], ["RFC822.SIZE"]).get(uid, {}).get(b"RFC822.SIZE")
         if not isinstance(size, int) or size <= 0:
             raise MailError("Originalmailen kunne ikke hentes.", 404)
-        if size > MAX_FORWARD:
-            raise MailError("Originalmailen er for stor til videresendelse (maks. 16 MB).", 413)
+        if size > remaining:
+            raise MailError("Vedhæftninger og videresendte filer må samlet fylde højst 16 MB.", 413)
         rows = client.fetch([uid], [f"BODY.PEEK[]<0.{size}>"])
         raw = rows.get(uid, {}).get(b"BODY[]<0>")
         if not isinstance(raw, bytes) or len(raw) != size:
@@ -757,6 +771,9 @@ def forwarded_parts(client, msg, data):
     for part in parts:
         name = attachment_name(part["filename"], "vedhaeftet-fil")
         raw = read_part(client, uid, part, max(1, part["size"]))
+        remaining -= len(raw)
+        if remaining < 0:
+            raise MailError("Vedhæftninger og videresendte filer må samlet fylde højst 16 MB.", 413)
         mime = part["mime"] if re.fullmatch(r"[a-z0-9!#$&^_.+\-]+/[a-z0-9!#$&^_.+\-]+", part["mime"]) else "application/octet-stream"
         if mime == "message/rfc822":
             msg.add_attachment(BytesParser(policy=email.policy.SMTP).parsebytes(raw), filename=name)
@@ -765,11 +782,49 @@ def forwarded_parts(client, msg, data):
             msg.add_attachment(raw, maintype=maintype, subtype=subtype, filename=name)
 
 
+def attach_uploads(msg, files):
+    if not isinstance(files, list):
+        raise MailError("Vedhæftninger skal være en liste.")
+    if len(files) > MAX_UPLOAD_FILES:
+        raise MailError("Du kan højst vedhæfte 30 filer.", 413)
+    remaining = MAX_FORWARD
+    for item in files:
+        if not isinstance(item, dict) or set(item) != {"filename", "content"}:
+            raise MailError("Ugyldig vedhæftning.")
+        name, encoded = item["filename"], item["content"]
+        if (not isinstance(name, str) or not name.strip() or len(name) > 255 or name in {".", ".."}
+                or "/" in name or "\\" in name or any(unicodedata.category(c) in {"Cc", "Cs"} for c in name)):
+            raise MailError("Vedhæftningen har et ugyldigt filnavn.")
+        if not isinstance(encoded, str) or not encoded.isascii():
+            raise MailError("Vedhæftningen indeholder ugyldige fildata.")
+        if len(encoded) > ((remaining + 2) // 3) * 4:
+            raise MailError("Vedhæftninger må samlet fylde højst 16 MB.", 413)
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            raise MailError("Vedhæftningen indeholder ugyldige fildata.") from None
+        # validate=True accepts nonzero padding bits and can accept excess padding.
+        # Check just the final quartet to avoid duplicating a multi-megabyte string.
+        if len(encoded) != ((len(raw) + 2) // 3) * 4 or (
+                raw and base64.b64encode(raw[-(len(raw) % 3 or 3):]).decode("ascii") != encoded[-4:]):
+            raise MailError("Vedhæftningen indeholder ugyldige fildata.")
+        remaining -= len(raw)
+        if remaining < 0:
+            raise MailError("Vedhæftninger må samlet fylde højst 16 MB.", 413)
+        mime, encoding = mimetypes.guess_type(name)
+        if not mime or encoding or mime.startswith(("message/", "multipart/")):
+            mime = "application/octet-stream"
+        main, sub = mime.split("/", 1)
+        msg.add_attachment(raw, maintype=main, subtype=sub, filename=name)
+    return remaining
+
+
 def prepare_message(client, email_address, data):
     to, cc, subject, text = (data.get(k, "") for k in ("to", "cc", "subject", "text"))
     if not all(isinstance(v, str) for v in (to, cc, subject, text)) or any(c in to+cc+subject for c in "\r\n\0"):
         raise MailError("Ugyldig modtager eller emne.")
-    if (not text.strip() and not data.get("forwardAttachment")) or len(subject)>500 or len(to+cc)>4000 or len(text)>500_000:
+    files = data.get("attachments", [])
+    if (not text.strip() and not files and not data.get("forwardAttachment")) or len(subject)>500 or len(to+cc)>4000 or len(text)>500_000:
         raise MailError("Kontrollér modtager, besked og længde.")
     recipients = [a for _, a in getaddresses([to] + ([cc] if cc else []))]
     if not (1 <= len(recipients) <= 20) or any(not re.fullmatch(r'[^\s,;<>@]+@[^\s,;<>@]+', a) or not a.isascii() for a in recipients):
@@ -787,12 +842,28 @@ def prepare_message(client, email_address, data):
             msg["In-Reply-To"] = ids[-1]
             msg["References"] = " ".join((re.findall(r"<[^\s<>]+>", str(h.get("References") or "")) + [ids[-1]])[-15:])
     msg.set_content(text)
-    forwarded_parts(client, msg, data)
+    remaining = attach_uploads(msg, files)
+    forwarded_parts(client, msg, data, remaining)
     return msg, list(dict.fromkeys(recipients))
+
+
+def scan_outgoing(raw):
+    if len(raw) > MAX_OUTGOING_BYTES:
+        raise MailError("Mailen med vedhæftninger er for stor.", 413)
+    status, reason = message_view.scan_content(lambda: raw, len(raw))
+    if status != "clean":
+        if reason == message_view.SCANNER_UNAVAILABLE:
+            raise MailError("Filerne kunne ikke virusscannes. Prøv igen om lidt.", 503)
+        raise MailError("Filerne kunne ikke godkendes ved virusscanningen.", 422)
 
 
 def send_message(client, email_address, password, data, folders):
     msg, recipients = prepare_message(client, email_address, data)
+    if data.get("attachments"):
+        raw = msg.as_bytes()
+        del msg
+        scan_outgoing(raw)
+        return submit_message(client, email_address, password, raw, recipients, folders)
     return submit_message(client, email_address, password, msg, recipients, folders)
 
 
@@ -803,7 +874,10 @@ def submit_message(client, email_address, password, msg, recipients, folders):
     try:
         smtp_login(smtp, email_address, password)
         try:
-            refused = smtp.send_message(msg, from_addr=email_address, to_addrs=list(dict.fromkeys(recipients)))
+            if isinstance(msg, bytes):
+                refused = smtp.sendmail(email_address, recipients, msg)
+            else:
+                refused = smtp.send_message(msg, from_addr=email_address, to_addrs=list(dict.fromkeys(recipients)))
         except (smtplib.SMTPServerDisconnected, TimeoutError, ConnectionError) as exc:
             raise DeliveryUncertain() from exc
     finally:
@@ -813,7 +887,7 @@ def submit_message(client, email_address, password, msg, recipients, folders):
         result["refused"] = list(refused)
     if sent:
         try:
-            client.append(sent, msg.as_bytes(), flags=[b"\\Seen"])
+            client.append(sent, msg if isinstance(msg, bytes) else msg.as_bytes(), flags=[b"\\Seen"])
             result["savedCopy"] = True
         except Exception:
             pass  # Submission already succeeded; an automatic resend could duplicate it.
