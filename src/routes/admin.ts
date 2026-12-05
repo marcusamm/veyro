@@ -442,7 +442,7 @@ admin.post('/tilbud', async (c) => {
 
 async function offerDetail(c: Context<AppEnv>, id: number, extra: { error?: string; status?: 400 | 502 } = {}) {
   const offer = await getOffer(c.env.DB, id);
-  if (!offer) return render(c, 'Findes ikke', errorPage('Tilbuddet findes ikke', '', { href: '/admin/tilbud', label: 'Til tilbud' }), { status: 404, admin: true });
+  if (!offer) return render(c, 'Findes ikke', errorPage('Tilbuddet findes ikke', '', { href: '/admin/tilbud', label: 'Til tilbud' }), { status: 404, admin: true, nav: 'admin-tilbud' });
   const customer = await getCustomerByEmail(c.env.DB, offer.email);
   return render(
     c,
@@ -507,7 +507,7 @@ admin.post('/tilbud/:id/:action', async (c) => {
 
 async function customerView(c: Context<AppEnv>, customerId: number, extra: { error?: string; status?: 400 | 502 } = {}) {
   const customer = await getCustomerById(c.env.DB, customerId);
-  if (!customer) return render(c, 'Findes ikke', errorPage('Kunden findes ikke', '', { href: '/admin/kunder', label: 'Til kunder' }), { status: 404, admin: true });
+  if (!customer) return render(c, 'Findes ikke', errorPage('Kunden findes ikke', '', { href: '/admin/kunder', label: 'Til kunder' }), { status: 404, admin: true, nav: 'admin-kunder' });
   const { results: subs } = await c.env.DB.prepare('SELECT * FROM subscriptions WHERE customer_id = ? ORDER BY COALESCE(started_at, 0) DESC').bind(customer.id).all<any>();
   const offers = await listOffers(c.env.DB, customer.email);
   const views: CustomerSubView[] = subs.map((sub) => {

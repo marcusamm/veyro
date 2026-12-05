@@ -1,9 +1,10 @@
 import { html } from 'hono/html';
+import { adminAreaMenu, type AdminNavKey } from './admin-navigation';
 import { brandMark } from './brand-mark';
 
 export type H = ReturnType<typeof html>;
 
-export type NavKey = 'overblik' | 'kalender' | 'aftaler' | 'fuldmagter' | 'admin-fuldmagter' | 'admin-nda' | 'plan' | 'fakturaer' | 'henvendelser' | 'admin' | 'admin-kunder' | 'admin-henvendelser' | 'admin-fakturaer' | 'admin-abonnementer' | 'admin-tilbud' | 'admin-hjemmeside' | 'admin-forespoergsler' | 'admin-statistik' | 'admin-besoegende' | 'admin-kasse' | 'admin-kundeemner' | 'admin-bogfoering';
+export type NavKey = 'overblik' | 'kalender' | 'aftaler' | 'fuldmagter' | 'plan' | 'fakturaer' | 'henvendelser' | 'admin' | AdminNavKey;
 
 export interface LayoutOpts {
   title: string;
@@ -20,6 +21,7 @@ export interface LayoutOpts {
   /** Kun konti med planer fra den tidligere værktøjsløsning. */
   legacyToolsNav?: boolean;
   adminNav?: boolean;
+  path?: string;
   /** Vis "Aftaler og dokumenter" (kunden har adgang til fuldmagter eller har dokumenter) */
   agreementsNav?: boolean;
   /** Medarbejder i kassen uden adgang til resten af admin: kun kassens menupunkt */
@@ -38,26 +40,7 @@ function navLink(href: string, label: string, active: boolean, short?: string): 
 export function layout(opts: LayoutOpts, body: H): H {
   const loggedIn = !!opts.email;
   let navItems: H[] = [];
-  if (opts.adminNav) {
-    navItems = [
-      navLink('/admin', 'Oversigt', opts.nav === 'admin'),
-      navLink('/admin/kasse', 'Kasse', opts.nav === 'admin-kasse'),
-      navLink('/admin/bogfoering', 'Bogføring', opts.nav === 'admin-bogfoering'),
-      navLink('/admin/statistik', 'Statistik', opts.nav === 'admin-statistik'),
-      navLink('/admin/besoegende', 'Besøgende', opts.nav === 'admin-besoegende'),
-      navLink('/admin/hjemmeside', 'Hjemmeside', opts.nav === 'admin-hjemmeside'),
-      navLink('/admin/kundeemner', 'Kundeemner', opts.nav === 'admin-kundeemner'),
-      navLink('/admin/forespoergsler', 'Forespørgsler', opts.nav === 'admin-forespoergsler'),
-      navLink('/admin/kunder', 'Kunder', opts.nav === 'admin-kunder'),
-      navLink('/admin/henvendelser', 'Henvendelser', opts.nav === 'admin-henvendelser'),
-      navLink('/admin/tilbud', 'Tilbud', opts.nav === 'admin-tilbud'),
-      navLink('/admin/abonnementer', 'Abonnementer', opts.nav === 'admin-abonnementer'),
-      navLink('/admin/fakturaer', 'Fakturaer', opts.nav === 'admin-fakturaer'),
-      navLink('/admin/fuldmagter', 'Fuldmagter', opts.nav === 'admin-fuldmagter'),
-      navLink('/admin/nda', 'NDA', opts.nav === 'admin-nda'),
-    ];
-    if (opts.customerNav) navItems.push(navLink('/konto', 'Til kundepanel', false));
-  } else if (opts.customerNav) {
+  if (!opts.adminNav && opts.customerNav) {
     navItems = [
       navLink('/konto', 'Overblik', opts.nav === 'overblik'),
       ...(opts.bookingCalendarNav ? [navLink('/konto/kalender', 'Kalender', opts.nav === 'kalender')] : []),
@@ -71,34 +54,35 @@ export function layout(opts: LayoutOpts, body: H): H {
     if (opts.isAdmin) navItems.push(navLink('/admin', 'Admin', false));
   } else if (opts.staffNav) {
     navItems = [navLink('/admin/kasse', 'Kasse', opts.nav === 'admin-kasse')];
-  } else if (loggedIn && opts.isAdmin) {
+  } else if (!opts.adminNav && loggedIn && opts.isAdmin) {
     navItems = [navLink('/admin', 'Admin', false)];
   }
 
   return html`<!doctype html>
-<html lang="da">
+<html lang="da"${opts.adminNav ? html` class="admin-panel"` : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 ${opts.refresh ? html`<meta http-equiv="refresh" content="${String(opts.refresh)}">
-` : ''}<meta name="color-scheme" content="light">
-<meta name="theme-color" content="#F4F2EC">
+` : ''}<meta name="color-scheme" content="${opts.adminNav ? 'dark' : 'light'}">
+<meta name="theme-color" content="${opts.adminNav ? '#20211f' : '#F4F2EC'}">
 <title>${opts.title} · Veyro kundepanel</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon.png">
 <link rel="preload" href="/static/inter-tight.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/app.css?v=8">
-<script src="/static/app.js?v=2" defer></script>
-${opts.kasse ? html`<link rel="stylesheet" href="/static/kasse.css?v=1">
+<link rel="stylesheet" href="/static/app.css?v=10">
+<script src="/static/app.js?v=3" defer></script>
+${opts.kasse ? html`<link rel="stylesheet" href="/static/kasse.css?v=2">
 <script src="/static/kasse.js?v=1" defer></script>` : ''}
 </head>
 <body${opts.kasse ? html` class="kasse"` : ''}>
 <a class="skip" href="#indhold">Spring til indhold</a>
-<header class="site-header">
+<header class="site-header${opts.adminNav ? ' admin-header' : ''}">
   <div class="wrap">
-    <a class="logo veyro-brand-lockup" href="${loggedIn ? '/konto' : '/login'}" aria-label="Veyro kundepanel – forside">${brandMark()}<span class="veyro-brand-wordmark">Veyro<span class="veyro-brand-dot">.</span></span></a>
+    <a class="logo veyro-brand-lockup" href="${opts.adminNav ? '/admin' : loggedIn ? '/konto' : '/login'}" aria-label="${opts.adminNav ? 'Veyro – adminoversigt' : 'Veyro kundepanel – forside'}">${brandMark()}<span class="veyro-brand-wordmark">Veyro<span class="veyro-brand-dot">.</span></span></a>
     <div class="header-right">
+      ${opts.adminNav && opts.customerNav ? html`<a href="/konto">Til kundepanel</a>` : ''}
       ${loggedIn
         ? html`<span class="who" title="${opts.email}">${opts.email}</span>
           <form method="post" action="/logout" class="inline">
@@ -108,6 +92,7 @@ ${opts.kasse ? html`<link rel="stylesheet" href="/static/kasse.css?v=1">
         : html`<a class="btn btn-secondary btn-small" href="https://veyro.dk/pages/kontakt#formular">Få et tilbud</a>`}
     </div>
   </div>
+  ${opts.adminNav && opts.nav !== 'admin' ? adminAreaMenu(opts.nav, opts.path) : ''}
   ${navItems.length
     ? html`<nav class="nav" aria-label="Hovedmenu"><div class="wrap"><ul>${navItems}</ul></div></nav>`
     : ''}

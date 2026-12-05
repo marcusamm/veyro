@@ -1,4 +1,5 @@
 import { html } from 'hono/html';
+import { adminAreaOverview } from './admin-navigation';
 import type { AdminRequestRow, CustomerListRow } from '../lib/db';
 import { MAX_LINES, VAT_PERCENT, settledLabel, type AdminInvoice, type DraftForm } from '../lib/invoices';
 import type { AdminSubscription } from '../lib/admin-subscriptions';
@@ -25,7 +26,10 @@ export function adminOverviewPage(args: { customers: CustomerListRow[]; requests
   const failed = args.customers.filter((c) => c.payment_failed || c.status === 'past_due' || c.status === 'unpaid').length;
   const open = args.requests.filter((r) => r.status !== 'resolved').length;
   return html`<div class="stack-lg">
-  <div><p class="eyebrow">Admin</p><h1>Oversigt</h1></div>
+  <div class="admin-workspace">
+    <h1>Arbejdsoversigt</h1>
+    ${adminAreaOverview()}
+  </div>
   <div class="grid grid-3">
     <a class="card" href="/admin/kunder" style="text-decoration:none"><div class="muted small">Aktive abonnementer</div><div class="price-big">${active}</div></a>
     <a class="card" href="/admin/kunder" style="text-decoration:none"><div class="muted small">Betaling fejlet</div><div class="price-big">${failed}</div></a>

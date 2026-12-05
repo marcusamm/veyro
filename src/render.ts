@@ -35,6 +35,7 @@ export async function render(
         email: session?.email ?? null,
         csrf: c.get('csrf'),
         nav: opts.nav,
+        path: c.req.path,
         isAdmin: admin,
         customerNav: !!session && !!isCustomer && !opts.admin,
         complimentaryNav,
