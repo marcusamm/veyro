@@ -22,10 +22,12 @@ import adminVisitors from './routes/admin-visitors';
 import { purgeSiteAnalytics } from './lib/site-analytics';
 import adminPoa from './routes/admin-poa';
 import adminNda from './routes/admin-nda';
+import adminAgreements from './routes/admin-agreements';
 import kasse from './routes/kasse';
 import adminProspects from './routes/admin-prospects';
 import adminCosts from './routes/admin-costs';
 import adminAccounting from './routes/admin-accounting';
+import adminLogistics from './routes/admin-logistics';
 import adminMail from './routes/admin-mail';
 import adminProspectTools from './routes/admin-prospect-tools';
 import adminProspectImport from './routes/admin-prospect-import';
@@ -145,11 +147,13 @@ app.route('/admin', adminProspectImport);
 app.route('/admin', adminProspects);
 app.route('/admin', adminCosts);
 app.route('/admin', adminAccounting);
+app.route('/admin/logistik', adminLogistics);
 app.route('/admin', adminSite);
 app.route('/admin', adminStats);
 app.route('/admin', adminVisitors);
 app.route('/admin', adminPoa);
 app.route('/admin', adminNda);
+app.route('/admin/aftaler', adminAgreements);
 app.route('/admin', admin);
 
 app.notFound((c) =>

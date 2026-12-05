@@ -125,9 +125,13 @@ describe('Personale og roller', () => {
     expect(kasse.status).toBe(200);
     // Kun kassens menupunkt
     expect(kasse.html).not.toContain('href="/admin/kunder"');
+    expect(kasse.html).not.toContain('aria-label="Adminområder"');
     const adm = await s.client.get('/admin/kunder');
     expect(adm.status).toBe(303);
     expect(adm.headers.get('location')).toBe('/admin/kasse');
+    for (const path of ['/admin/aftaler', '/admin/logistik']) {
+      expect((await s.client.get(path)).status, path).toBe(403);
+    }
     for (const p of ['/admin/kasse/indstillinger', '/admin/kasse/personale', '/admin/kasse/rapporter', '/admin/kasse/varer']) {
       expect((await s.client.get(p)).status, p).toBe(403);
     }

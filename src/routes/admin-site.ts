@@ -119,7 +119,7 @@ function sectionsTitle(site: SiteData, key: string): { title: string; back: [str
 
 async function sectionsView(c: Context<AppEnv>, key: string, extra: { error?: string; status?: 400 | 404 } = {}) {
   const site = await loadSite(c.env.DB);
-  if (!editableKey(site, key)) return render(c, 'Findes ikke', errorPage('Findes ikke', '', { href: '/admin/hjemmeside', label: 'Til hjemmesiden' }), { status: 404, admin: true });
+  if (!editableKey(site, key)) return render(c, 'Findes ikke', errorPage('Findes ikke', '', { href: '/admin/hjemmeside', label: 'Til hjemmesiden' }), { status: 404, admin: true, nav: 'admin-hjemmeside' });
   const tpl = (key.startsWith('group:') ? site.groups[key.slice(6)] : site.templates[key.slice(9)])!;
   const [files, history] = await Promise.all([listFiles(c.env.DB), listHistory(c.env.DB, key, 10)]);
   const t = sectionsTitle(site, key);
@@ -306,7 +306,7 @@ const HANDLE_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 async function pageView(c: Context<AppEnv>, handle: string | null, extra: { error?: string; status?: 400 | 404 | 409; form?: Partial<SitePage> & { copy_from?: string } } = {}) {
   const site = await loadSite(c.env.DB);
   const page = handle ? (site.pages.find((p) => p.handle === handle) ?? null) : null;
-  if (handle && !page) return render(c, 'Findes ikke', errorPage('Siden findes ikke', '', { href: '/admin/hjemmeside', label: 'Til hjemmesiden' }), { status: 404, admin: true });
+  if (handle && !page) return render(c, 'Findes ikke', errorPage('Siden findes ikke', '', { href: '/admin/hjemmeside', label: 'Til hjemmesiden' }), { status: 404, admin: true, nav: 'admin-hjemmeside' });
   const history = handle ? await listHistory(c.env.DB, `page:${handle}`, 10) : [];
   const { siteUrl, previewUrl } = siteBase(c);
   return render(
@@ -602,7 +602,7 @@ adminSite.post('/forespoergsler/blokerede/:id/fjern', async (c) => {
 
 adminSite.get('/forespoergsler/:id', async (c) => {
   const lead = await getLead(c.env.DB, Number(c.req.param('id')));
-  if (!lead) return render(c, 'Findes ikke', errorPage('Forespørgslen findes ikke', '', { href: '/admin/forespoergsler', label: 'Til forespørgsler' }), { status: 404, admin: true });
+  if (!lead) return render(c, 'Findes ikke', errorPage('Forespørgslen findes ikke', '', { href: '/admin/forespoergsler', label: 'Til forespørgsler' }), { status: 404, admin: true, nav: 'admin-forespoergsler' });
   const [prospects, events, blocks] = await Promise.all([prospectsForLead(c.env.DB, lead), leadEvents(c.env.DB, lead.id), blocksForLead(c.env.DB, lead)]);
   return render(c, `Forespørgsel #${lead.id}`, leadDetailPage({ csrf: c.get('csrf'), lead, flash: c.req.query('besked') ?? null, offerUrl: null, prospects, events, blocks }), { nav: 'admin-forespoergsler', admin: true });
 });
