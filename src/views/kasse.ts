@@ -2,6 +2,7 @@
 // rapporter, indstillinger, personale og PIN-kode. Bruger admin-designets klasser; det, der kun
 // findes i kassen, ligger i /static/kasse.css (views/kasse-assets.ts).
 import { html, raw } from 'hono/html';
+import { PORTAL_THEME_COLOR } from './portal-theme';
 import { formatDate, formatDateTime, formatKr } from '../lib/format';
 import type { MovementRow, PosItemRow } from '../lib/pos/items';
 import type { Report } from '../lib/pos/reports';
@@ -361,8 +362,10 @@ export function receiptPage(args: { d: SaleDetail; pos: PosSettings; staffName: 
   const width = pos.receipt_width === 'a4' ? '180mm' : pos.receipt_width === '58mm' ? '54mm' : '76mm';
   const kr = (n: number) => formatKr(n, { decimals: true });
   return html`<!doctype html>
-<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="da" class="portal-theme"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="${PORTAL_THEME_COLOR}"><meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="/static/portal-theme.css?v=1" media="screen">
 <title>Kvittering #${o.number} · ${pos.store_name}</title>
 <style>${raw(`
 @page{size:${pos.receipt_width === 'a4' ? 'A4' : `${pos.receipt_width} auto`};margin:${pos.receipt_width === 'a4' ? '15mm' : '2mm'}}
@@ -370,9 +373,12 @@ export function receiptPage(args: { d: SaleDetail; pos: PosSettings; staffName: 
 .r{width:${width};max-width:100%;margin:16px auto;background:#fff;padding:12px}
 h1{font-size:16px;margin:0 0 2px;text-align:center}.c{text-align:center}.m{color:#333}
 table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}td.a{text-align:right;white-space:nowrap;padding-left:8px}
-.hr{border-top:1px dashed #000;margin:8px 0}.b td{font-weight:700;font-size:15px}.s{font-size:11px}.k{font-weight:700;text-align:center;font-size:14px;border:1px solid #000;padding:2px;margin:6px 0}
+.hr{border-top:1px dashed currentColor;margin:8px 0}.b td{font-weight:700;font-size:15px}.s{font-size:11px}.k{font-weight:700;text-align:center;font-size:14px;border:1px solid currentColor;padding:2px;margin:6px 0}
 .tools{text-align:center;margin:12px}.tools button{font:inherit;padding:8px 14px;cursor:pointer}
-@media print{body{background:#fff}.r{margin:0;padding:0;width:auto}.tools{display:none}}
+@media screen{body,.r{background:var(--bg);color:var(--ink)}.m{color:var(--muted)}
+  .tools button{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong);border-radius:8px}
+  .tools button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}}
+@media print{:root{color-scheme:light}body{background:#fff}.r{margin:0;padding:0;width:auto}.tools{display:none}}
 `)}</style>
 <script src="/static/kasse.js?v=1" defer></script>
 </head><body${args.print ? html` data-autoprint` : ''}>

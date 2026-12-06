@@ -1,5 +1,6 @@
 import { html } from 'hono/html';
 import { adminAreaMenu, type AdminNavKey } from './admin-navigation';
+import { PORTAL_THEME_COLOR } from './portal-theme';
 import { brandMark } from './brand-mark';
 
 export type H = ReturnType<typeof html>;
@@ -59,21 +60,21 @@ export function layout(opts: LayoutOpts, body: H): H {
   }
 
   return html`<!doctype html>
-<html lang="da"${opts.adminNav ? html` class="admin-panel"` : ''}>
+<html lang="da" class="portal-theme">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 ${opts.refresh ? html`<meta http-equiv="refresh" content="${String(opts.refresh)}">
-` : ''}<meta name="color-scheme" content="${opts.adminNav ? 'dark' : 'light'}">
-<meta name="theme-color" content="${opts.adminNav ? '#20211f' : '#F4F2EC'}">
+` : ''}<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="${PORTAL_THEME_COLOR}">
 <title>${opts.title} · Veyro kundepanel</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon.png">
 <link rel="preload" href="/static/inter-tight.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/app.css?v=10">
+<link rel="stylesheet" href="/static/app.css?v=11">
 <script src="/static/app.js?v=3" defer></script>
-${opts.kasse ? html`<link rel="stylesheet" href="/static/kasse.css?v=2">
+${opts.kasse ? html`<link rel="stylesheet" href="/static/kasse.css?v=3">
 <script src="/static/kasse.js?v=1" defer></script>` : ''}
 </head>
 <body${opts.kasse ? html` class="kasse"` : ''}>

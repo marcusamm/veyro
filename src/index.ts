@@ -11,6 +11,7 @@ import admin from './routes/admin';
 import auth from './routes/auth';
 import tools from './routes/tools';
 import logistics from './routes/logistics';
+import { LOGISTICS_PORTAL_CSS, logisticsPortalPage } from './views/logistics-portal-theme';
 import { TOOLS_CSS, TOOLS_JS } from './views/tools-assets';
 import card from './routes/card';
 import offer from './routes/offer';
@@ -42,6 +43,9 @@ import { applyRetention, expireDue } from './lib/poa';
 import { deliverAll, queueMail, retryMails } from './lib/poa-docs';
 import site, { isSiteRequest } from './site/app';
 import { purgeOldLeads } from './site/leads';
+import { PORTAL_THEME_CSS } from './views/portal-theme';
+import { layout } from './views/layout';
+import { html } from 'hono/html';
 import { CSS, FAVICON, JS } from './views/assets';
 import { KASSE_CSS, KASSE_JS } from './views/kasse-assets';
 import { ICON_PNG, INTER_TIGHT_WOFF2, LOGO_PNG } from './views/brand';
@@ -89,6 +93,7 @@ app.use('*', async (c, next) => {
 
 // Statiske filer
 const STATIC_CACHE = 'public, max-age=3600';
+app.get('/static/portal-theme.css', (c) => c.body(PORTAL_THEME_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/app.css', (c) => c.body(CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/tools.css', (c) => c.body(TOOLS_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/tools.js', (c) => c.body(TOOLS_JS, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
@@ -110,12 +115,25 @@ app.get('/healthz', (c) => c.text('ok'));
 // Anonymous logistics tools and the account shell contain no identity or saved data.
 // Serve them before cookies/database middleware; account APIs/auth always continue below.
 app.get('/logistik', (c) => c.redirect('/logistik/', 308));
+app.get('/logistik/assets/portal.css', (c) => c.body(LOGISTICS_PORTAL_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/logistik/*', async (c, next) => {
   if (/^\/logistik\/(?:api|login|verify|logout)(?:\/|$)/.test(c.req.path)) return next();
   if (!c.env.ASSETS) return c.text('Logistikværktøjer er midlertidigt utilgængelige.', 503);
-  const response = await c.env.ASSETS.fetch(c.req.raw);
+  const asset = new Request(c.req.raw);
+  // A mirrored page's validator describes the original HTML, before theming.
+  if (!/\.[^/]+$/.test(c.req.path) || c.req.path.endsWith('.html')) {
+    asset.headers.delete('If-None-Match');
+    asset.headers.delete('If-Modified-Since');
+  }
+  const response = await c.env.ASSETS.fetch(asset);
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', c.req.path.startsWith('/logistik/mine') || isSavedLogisticsView(new URL(c.req.url)) ? 'no-store' : 'public, max-age=300');
+  if ((response.status === 200 || response.status === 404) && headers.get('Content-Type')?.includes('text/html')) {
+    headers.delete('Content-Length');
+    headers.delete('ETag');
+    headers.delete('Last-Modified');
+    return new Response(logisticsPortalPage(await response.text()), { status: response.status, headers });
+  }
   return new Response(response.body, { status: response.status, headers });
 });
 
@@ -165,7 +183,9 @@ app.onError((err, c) => {
   // Gemmes i error_log, så fejlen kan findes bagefter (kun metode og sti, ingen forespørgselsdata)
   c.executionCtx.waitUntil(logError(c.env.DB, `Kundepanel ${c.req.method} ${new URL(c.req.url).pathname}`, err));
   return c.html(
-    `<!doctype html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fejl · Veyro</title><link rel="stylesheet" href="/static/app.css"><body><main><div class="wrap narrow stack-lg"><h1>Der opstod en fejl</h1><p class="lead">Prøv igen om lidt. Fortsætter problemet, så skriv til <a href="mailto:kontakt@veyro.dk">kontakt@veyro.dk</a>.</p><a class="btn btn-primary" href="/">Til forsiden</a></div></main></body></html>`,
+    layout({ title: 'Fejl' }, html`<div class="narrow stack-lg">
+      <h1>Der opstod en fejl</h1><p class="lead">Prøv igen om lidt. Fortsætter problemet, så skriv til <a href="mailto:kontakt@veyro.dk">kontakt@veyro.dk</a>.</p>
+      <a class="btn btn-primary" href="/">Til forsiden</a></div>`),
     500,
   );
 });

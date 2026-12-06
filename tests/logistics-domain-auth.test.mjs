@@ -133,6 +133,23 @@ beforeAll(async () => {
 afterAll(async () => { await mock?.close(); await mf?.dispose(); });
 
 describe('Dedicated logistics domain with shared Veyro accounts', () => {
+  it('uses the customer theme only on portal-hosted tools and account pages', async () => {
+    const portal = new DomainClient(PORTAL), standalone = new DomainClient();
+    for (const [portalPath, standalonePath] of [
+      ['/logistik/', '/'], ['/logistik/vaerktoejer/eoq/', '/vaerktoejer/eoq/'],
+      ['/logistik/mine/', '/mine/'], ['/logistik/login', '/logistik/login'],
+      ['/logistik/verify?token=invalid', '/logistik/verify?token=invalid'],
+    ]) {
+      const themed = await portal.get(portalPath), original = await standalone.get(standalonePath);
+      expect(themed.status).toBe(original.status);
+      expect(themed.html).toContain('<html lang="da" class="portal-theme">');
+      expect(themed.html).toContain('href="/static/portal-theme.css');
+      expect(themed.html).toContain('href="/logistik/assets/portal.css');
+      expect(original.html).not.toContain('portal-theme');
+      expect(original.html).not.toContain('href="/logistik/assets/portal.css');
+    }
+  });
+
   it('serves guest calculators and a private account shell without saving identity or calculations', async () => {
     const guest = new DomainClient(), customersBefore = await count('customers'), savesBefore = await count('logistics_calculations');
     for (const path of ['/', '/vaerktoejer/eoq/', '/mine/', '/vaerktoejer/eoq/?saved=unknown', '/vaerktoejer/eoq/?resume=test']) {

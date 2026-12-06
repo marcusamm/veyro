@@ -1,4 +1,5 @@
 // Statiske filer serveres fra Workeren selv (ingen tredjeparts-CDN eller skrifttyper).
+import { PORTAL_THEME_CSS } from './portal-theme';
 import { THEME_ASSETS } from '../site/theme.generated';
 
 export const CSS = `
@@ -11,15 +12,7 @@ export const CSS = `
   --r-card:18px;--r-btn:10px;
   --font:"Inter Tight","Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 }
-@media screen{
-  html.admin-panel{
-    color-scheme:dark;--bg:#20211f;--surface:var(--bg);--control:var(--bg);
-    --ink:#faf8f3;--muted:#c4c3bb;--line:#494a45;--line-strong:#777872;
-    --primary-hover:#deded7;--hover:#30312d;--active:#ff996d;
-    --ok:#a5ddb0;--ok-bg:#243c2b;--warn:#ffd28a;--warn-bg:#403522;--err:#ffb5a9;--err-bg:#472d29;
-    background:var(--bg);accent-color:var(--accent)
-  }
-}
+${PORTAL_THEME_CSS}
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.55;
@@ -41,13 +34,12 @@ a:hover{text-decoration-color:var(--accent)}
 .who{color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px;display:none}
 @media(min-width:720px){.who{display:block}}
 .nav{margin-top:20px;box-shadow:inset 0 -1px 0 var(--line)}
-.nav ul{list-style:none;margin:0 -12px;padding:0;display:flex;gap:0;overflow-x:auto;scrollbar-width:none}
-.nav ul::-webkit-scrollbar{display:none}
+.nav ul{list-style:none;margin:0 -12px;padding:0;display:flex;flex-wrap:wrap;min-width:0}
 .nav a{display:block;padding:10px 12px 12px;text-decoration:none;color:var(--muted);font-size:15px;white-space:nowrap;border-bottom:2px solid transparent}
 .nav .short{display:none}
 @media(max-width:639px){.nav .long{display:none}.nav .short{display:inline}.nav a{padding:10px 10px 12px}.nav ul{margin:0 -10px}}
 .nav a:hover{color:var(--ink)}
-.nav a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.nav a[aria-current="page"]{color:var(--active,var(--ink));border-bottom-color:var(--accent);font-weight:600}
 
 /* Adminområder */
 .admin-header,.admin-workspace{background:var(--bg);color:var(--ink)}
@@ -145,6 +137,7 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 input[type=email],input[type=text],input[type=number],input[type=password],input[type=tel],input[type=date],input[type=search],input[type=datetime-local],textarea,select{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--control);
   border:1px solid var(--line-strong);border-radius:var(--r-btn);padding:11px 14px;min-height:46px}
 textarea{min-height:140px;resize:vertical;line-height:1.5}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
   background-position:calc(100% - 20px) 50%,calc(100% - 15px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:40px}
 input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--ink)}

@@ -149,27 +149,27 @@ input.pos-qty{width:80px;flex:none;text-align:center}
 }
 @media(prefers-reduced-motion:reduce){.pos-cart{transition:none}}
 @media screen{
-  html.admin-panel :is(.pos-search input,.pos-step,.pos-step input,.pos-note textarea,.pos-methods button,
+  html.portal-theme :is(.pos-search input,.pos-step,.pos-step input,.pos-note textarea,.pos-methods button,
     .pos-pays li,.pos-money,.pos-results button,.pos-fields input,.pos-fields select,.pos-seg button){
     background-color:var(--control);color:var(--ink)
   }
-  html.admin-panel .pos-fields select{appearance:auto}
-  html.admin-panel .pos-search input:focus{border-color:var(--accent)}
-  html.admin-panel :is(.pos-tabs a,.pos-item-img,.pos-customer,.pos-tag:not(.new,.ok,.warn,.err),.pos-msg.info){
+  html.portal-theme .pos-fields select{appearance:auto}
+  html.portal-theme .pos-search input:focus{border-color:var(--accent)}
+  html.portal-theme :is(.pos-tabs a,.pos-item-img,.pos-customer,.pos-tag:not(.new,.ok,.warn,.err),.pos-msg.info){
     background-color:color-mix(in srgb,var(--ink) 7%,var(--surface))
   }
-  html.admin-panel :is(.pos-tabs a:hover,.pos-step button:hover,.pos-methods button:hover,.pos-results button:hover,.pos-quick button:hover){
+  html.portal-theme :is(.pos-tabs a:hover,.pos-step button:hover,.pos-methods button:hover,.pos-results button:hover,.pos-quick button:hover){
     background-color:var(--hover);color:var(--ink)
   }
-  html.admin-panel :is(.pos-tabs a[aria-current=page],.pos-cats button[aria-pressed=true],.pos-seg button[aria-pressed=true]){
+  html.portal-theme :is(.pos-tabs a[aria-current=page],.pos-cats button[aria-pressed=true],.pos-seg button[aria-pressed=true]){
     background-color:var(--accent);border-color:var(--accent);color:var(--on-accent)
   }
-  html.admin-panel .pos-tag.new{color:var(--active)}
-  html.admin-panel .pos-quick button,html.admin-panel .pos-bar-cart{color:var(--ink)}
-  html.admin-panel .pos-bar,html.admin-panel .pos-toast{border:1px solid var(--line-strong);background:var(--surface);color:var(--ink)}
-  html.admin-panel .pos-toast.ok{background:var(--ok-bg);color:var(--ok)}
-  html.admin-panel .pos-toast.err{background:var(--err-bg);color:var(--err)}
-  html.admin-panel .pos-dialog::backdrop{background:rgba(0,0,0,.65)}
+  html.portal-theme .pos-tag.new{color:var(--active)}
+  html.portal-theme .pos-quick button,html.portal-theme .pos-bar-cart{color:var(--ink)}
+  html.portal-theme .pos-bar,html.portal-theme .pos-toast{border:1px solid var(--line-strong);background:var(--surface);color:var(--ink)}
+  html.portal-theme .pos-toast.ok{background:var(--ok-bg);color:var(--ok)}
+  html.portal-theme .pos-toast.err{background:var(--err-bg);color:var(--err)}
+  html.portal-theme .pos-dialog::backdrop{background:rgba(0,0,0,.65)}
 }
 `;
 

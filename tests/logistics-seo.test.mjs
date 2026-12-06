@@ -108,6 +108,18 @@ describe('Worker robots and indexing headers without database/session access', (
     expect(await response.text()).not.toContain('private-id');
   });
 
+  it('themes a missing portal page while preserving its 404 and discarding the mirrored HTML validator', async () => {
+    const html = readFileSync(new URL('../public/logistik/404.html', import.meta.url), 'utf8');
+    const assets = { fetch: async req => {
+      expect(req.headers.has('If-None-Match')).toBe(false);
+      return new Response(html, { status: 404, headers: { 'Content-Type': 'text/html', ETag: '"standalone"' } });
+    } };
+    const response = await request('/logistik/ukendt', origin, { ASSETS: assets }, { 'If-None-Match': '"standalone"' });
+    expect(response.status).toBe(404);
+    expect(response.headers.has('etag')).toBe(false);
+    expect(await response.text()).toContain('class="portal-theme"');
+  });
+
   it('blocks a Worker preview in robots and headers even when forwarded headers claim the canonical host', async () => {
     const host = 'https://preview.workers.dev';
     const headers = { 'X-Forwarded-Host': 'kunde.veyro.dk', 'X-Forwarded-Proto': 'https' };

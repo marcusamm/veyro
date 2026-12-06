@@ -285,17 +285,17 @@ export const ACCOUNTING_CSS = String.raw`
 @media(max-width:850px){.acct-document-grid{grid-template-columns:1fr}.acct-aside{display:grid;grid-template-columns:1fr 1fr;gap:1rem}.acct-aside>*+*{margin-top:0}.acct-upload-panel{grid-template-columns:1fr;gap:1.5rem}.acct-topbar{gap:.5rem}.acct-tabs a{padding:.6rem .7rem}.acct-topbar .btn{font-size:.875rem;padding:.65rem .8rem}.acct-section-head{flex-wrap:wrap}}
 @media(max-width:560px){.acct-heading{align-items:start}.acct-shared{display:none}.acct-topbar{flex-wrap:wrap}.acct-tabs{flex-basis:100%;gap:.1rem;order:0}.acct-tabs a{font-size:.875rem;padding:.65rem .7rem}.acct-upload{order:1}.acct-section{padding:1.1rem}.acct-fields,.acct-aside{grid-template-columns:1fr}.acct-field-wide{grid-column:auto}.acct-bank-main{align-items:start}.acct-bank-main h3{overflow-wrap:anywhere}.acct-bank-amount{font-size:1rem}.acct-bank-actions{gap:.5rem}.acct-pair-lines>div{align-items:start}.acct-pair-lines span{max-width:65%}.acct-vat-lines dt{font-size:.9375rem}.acct-vat-lines dd{font-size:1.05rem}.acct-vat-total dt,.acct-vat-total dd{font-size:1.25rem}.acct-period .field{min-width:0;flex:1 1 calc(50% - .5rem)}.acct-period .btn{flex:0 0 100%}.acct-period input{min-width:0;width:100%}.acct-details>div{gap:.7rem}.acct-details dt,.acct-details dd{font-size:.9375rem}.acct-filter{width:100%}.acct-filter select{flex:1}.acct-approval .row>*{flex:1;white-space:normal}.acct-empty{padding:1.5rem .25rem}.acct-import{padding:1rem}.acct-attach form{min-width:0;width:min(21rem,72vw)}}
 @media(prefers-reduced-motion:reduce){.accounting *{scroll-behavior:auto!important;transition:none!important}}
-html.admin-panel .accounting{
+html.portal-theme .accounting{
   --acct-rule:var(--line);--acct-muted:var(--muted);--acct-paper:var(--surface);
   --acct-ink:var(--ink);--acct-accent:var(--accent);--acct-soft:var(--bg)
 }
-html.admin-panel .acct-file{border-color:var(--line-strong)}
-html.admin-panel .acct-details>div{border-color:var(--line)}
-html.admin-panel .acct-account-results{background:var(--surface);border-color:var(--line-strong);box-shadow:0 8px 24px #0005}
-html.admin-panel .acct-account-option:is([aria-selected=true],:hover){background:var(--surface);color:var(--ink);box-shadow:inset 3px 0 var(--accent)}
-html.admin-panel .acct-tabs a:hover{color:var(--ink);border-bottom-color:var(--accent)}
-html.admin-panel .accounting :focus-visible{outline-color:var(--accent)}
-html.admin-panel .acct-attach form{background:var(--surface)}
-html.admin-panel .acct-positive{color:var(--ok)}
-html.admin-panel .acct-uncertain{color:var(--warn)}
+html.portal-theme .acct-file{border-color:var(--line-strong)}
+html.portal-theme .acct-details>div{border-color:var(--line)}
+html.portal-theme .acct-account-results{background:var(--surface);border-color:var(--line-strong);box-shadow:0 8px 24px #0005}
+html.portal-theme .acct-account-option:is([aria-selected=true],:hover){background:var(--surface);color:var(--ink);box-shadow:inset 3px 0 var(--accent)}
+html.portal-theme .acct-tabs a:hover{color:var(--ink);border-bottom-color:var(--accent)}
+html.portal-theme .accounting :focus-visible{outline-color:var(--accent)}
+html.portal-theme .acct-attach form{background:var(--surface)}
+html.portal-theme .acct-positive{color:var(--ok)}
+html.portal-theme .acct-uncertain{color:var(--warn)}
 `;
