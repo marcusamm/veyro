@@ -32,7 +32,28 @@ jobs:
           xcodebuild -project VeyroMail.xcodeproj -scheme VeyroMail -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/VeyroMailRelease" \
             CODE_SIGNING_ALLOWED=NO build
-          test -s "$RUNNER_TEMP/VeyroMailRelease/Build/Products/Release-iphoneos/VeyroMail.app/VeyroMail"
+
+      - name: Package the unsigned iPhone app for personal signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/VeyroMailRelease/Build/Products/Release-iphoneos/VeyroMail.app"
+          plist="$app/Info.plist"
+          plutil -lint "$plist"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = dk.veyro.mail
+          test "$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$plist")" = iPhoneOS
+          test "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = VeyroMail
+          test -x "$app/VeyroMail"
+          xcrun lipo -verify_arch arm64 "$app/VeyroMail"
+          xcrun vtool -arch arm64 -show-build "$app/VeyroMail" | grep -Eq '^[[:space:]]*platform[[:space:]]+(IOS|2)[[:space:]]*$'
+          test ! -e "$app/embedded.mobileprovision"
+          payload="$RUNNER_TEMP/VeyroMailUnsigned/Payload"
+          mkdir -p "$payload"
+          ditto "$app" "$payload/VeyroMail.app"
+          ipa="$RUNNER_TEMP/Veyro-Mail-iPhone-unsigned.ipa"
+          ditto -c -k --norsrc --keepParent "$payload" "$ipa"
+          unzip -tq "$ipa"
+          unzip -p "$ipa" Payload/VeyroMail.app/VeyroMail | cmp - "$app/VeyroMail"
 
       - name: Build and test on an available iPhone
         id: tests
@@ -105,3 +126,11 @@ jobs:
           path: ${{ runner.temp }}/VeyroMailArtifacts/
           if-no-files-found: ${{ steps.tests.outcome == 'success' && 'error' || 'ignore' }}
           retention-days: 7
+
+      - name: Save unsigned iPhone IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyro-Mail-iPhone-unsigned
+          path: ${{ runner.temp }}/Veyro-Mail-iPhone-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3
