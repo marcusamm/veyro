@@ -16,6 +16,7 @@ async function run() {
   let googleAvailable = false, googleMode = 'pending', verifyFailure = false, verifyGate, googleConnectCalls = 0;
   let googleIdentity = {sub: 'synthetic-google-id', email: 'google-smoke@example.test', name: 'Google Test'};
   const pendingGoogle = new Map();
+  const labelWrites = [];
   const syntheticTokens = () => ({provider: 'google', clientId: 'synthetic-client', accessToken: 'SYNTHETIC-ACCESS', refreshToken: 'SYNTHETIC-REFRESH', expiresAt: Date.now() + 3600000, identity: {...googleIdentity}});
   const testOAuth = {
     availability: () => ({google: {available: googleAvailable}, microsoft: {available: false}}),
@@ -43,7 +44,10 @@ async function run() {
     oauth: testOAuth,
     createMailConnector: ({account}) => ({
       verify: async () => { assert.equal(account.email, googleIdentity.email); if (verifyFailure) throw new Error('Synthetic mailbox verification failed.'); if (verifyGate) await verifyGate(); },
+      sidebar: async () => ({folders: [], views: [{id:'inbox', name:'Indbakke', folder:'INBOX'}], gmail:true}),
       folders: async () => [{path: 'INBOX', name: 'Indbakke', specialUse: '\\Inbox', total: 0, unseen: 0}],
+      manageLabel: async payload => { labelWrites.push(['manage',payload]); return {ok:true}; },
+      messageLabel: async payload => { labelWrites.push(['message',payload]); return {ok:true}; },
       messages: async () => ({messages: [], total: 0, page: 1, pageSize: 40, hasNext: false, uidValidity: '1'}),
     }),
     dialog: {
@@ -61,6 +65,21 @@ async function run() {
   await fs.mkdir(path.join(__dirname, '../.test-output'), {recursive: true});
   assert.deepEqual(runtime.state().accounts, []);
   assert.equal(runtime.state().status, 'empty');
+  assert.equal(runtime.state().theme, 'dark');
+  const darkMedia = 'matchMedia("(prefers-color-scheme: dark)").matches';
+  await until(() => shell.executeJavaScript(darkMedia), 'default dark theme');
+  await shell.executeJavaScript('document.getElementById("manage").click()');
+  await until(() => shell.executeJavaScript('document.getElementById("settings-dialog").open'), 'theme settings');
+  await shell.executeJavaScript(`const control = document.querySelector('#appearance');
+    control.value = 'light'; control.dispatchEvent(new Event('change', {bubbles:true}));`);
+  await until(async () => runtime.state().theme === 'light' && !await shell.executeJavaScript(darkMedia), 'light app theme');
+  assert.equal(JSON.parse(await fs.readFile(path.join(temp, 'accounts.json'), 'utf8')).theme, 'light');
+  await assert.rejects(runtime.shellAction('setTheme', {theme:'invalid'}), /gyldigt tema/);
+  await runtime.shellAction('setTheme', {theme:'system'});
+  assert.equal(runtime.state().theme, 'system');
+  await runtime.shellAction('setTheme', {theme:'dark'});
+  await shell.executeJavaScript('document.getElementById("close-settings").click()');
+  await until(() => shell.executeJavaScript('!document.getElementById("settings-dialog").open'), 'dismiss theme settings');
   await until(() => shell.executeJavaScript('document.getElementById("welcome-google").disabled'), 'unconfigured Google welcome');
   await shell.executeJavaScript('document.getElementById("add").click()');
   await until(() => shell.executeJavaScript('document.getElementById("account-dialog").open'), 'Google add dialog');
@@ -138,6 +157,21 @@ async function run() {
   assert.equal((await runtime.vault.read(googleId)).drafts[0].subject, 'Preserved duplicate draft');
   await until(() => runtime.state().status === 'ready', 'existing Google account reload');
   const googleContents = runtime.views.get(googleId).view.webContents;
+  const nativeInvoke = (action, payload) => googleContents.executeJavaScript(
+    'veyroMail.invoke(' + JSON.stringify(action) + ',' + JSON.stringify(payload) + ')'
+  );
+  assert.equal((await nativeInvoke('sidebar', {})).gmail, true);
+  const newLabel = {operation:'create', name:'Testetiket'};
+  const assign = {folder:'INBOX', uid:7, uidValidity:'1', add:['Testetiket'], remove:[]};
+  await nativeInvoke('manageLabel', newLabel);
+  await nativeInvoke('messageLabel', assign);
+  assert.deepEqual(labelWrites, [['manage', newLabel], ['message', assign]]);
+  await nativeInvoke('openProviderView', {webView:'subscriptions'});
+  const subscriptionUrl = new URL(opened.pop());
+  assert.equal(subscriptionUrl.origin, 'https://mail.google.com');
+  assert.equal(subscriptionUrl.hash, '#sub');
+  assert.equal(subscriptionUrl.searchParams.get('authuser'), googleIdentity.email);
+  await assert.rejects(nativeInvoke('openProviderView', {webView:'https://example.test'}), /Ukendt Gmail-visning/);
   googleIdentity = {...googleIdentity, sub: 'another-google-id', email: 'another@example.test'};
   await assert.rejects(googleContents.executeJavaScript('veyroMail.invoke("oauthConnect",{provider:"google"})'), /anden Google-konto/);
   googleIdentity = {...googleIdentity, sub: 'synthetic-google-id', email: 'google-smoke@example.test'};
@@ -159,6 +193,11 @@ async function run() {
   const firstId = runtime.state().activeId;
   await until(() => runtime.state().status === 'ready', 'initial remote page');
   const first = runtime.views.get(firstId).view.webContents;
+  assert.match(first.getUserAgent(), /VeyroMailDesktop\//);
+  await until(() => first.executeJavaScript(darkMedia), 'company inbox follows desktop theme');
+  await runtime.shellAction('setTheme', {theme:'light'});
+  await until(async () => !await first.executeJavaScript(darkMedia), 'live theme change in company inbox');
+  await runtime.shellAction('setTheme', {theme:'dark'});
   assert.deepEqual(await first.executeJavaScript('({node: typeof require, process: typeof process, shell: typeof veyroDesktop, mail: typeof veyroMail})'), {node: 'undefined', process: 'undefined', shell: 'undefined', mail: 'undefined'});
   assert.equal(first.getLastWebPreferences().sandbox, true);
   assert.equal(first.getLastWebPreferences().contextIsolation, true);
@@ -238,6 +277,7 @@ async function run() {
     await runtime.shellAction('add', {kind: 'external', label: 'IMAP test'});
     await until(() => runtime.state().status === 'ready', 'native client');
     const native = runtime.views.get(runtime.state().activeId).view.webContents;
+    await until(() => native.executeJavaScript("getComputedStyle(document.documentElement).backgroundColor === 'rgb(32, 33, 31)'"), 'native mail dark background');
     assert.deepEqual(await native.executeJavaScript('({node:typeof require,bridge:typeof veyroMail,shell:typeof veyroDesktop})'), {node: 'undefined', bridge: 'object', shell: 'undefined'});
     assert.equal((await native.executeJavaScript('veyroMail.invoke("bootstrap")')).configured, false);
     assert.deepEqual((await native.executeJavaScript('veyroMail.invoke("bootstrap")')).oauth, {google: {available: true}, microsoft: {available: false}});
@@ -256,8 +296,15 @@ async function run() {
     const htmlUrl = `veyro://message/${randomUUID()}`;
     runtime.messageViews.set(htmlUrl, {accountId: nativeId, createdAt: Date.now(), enabled: false,
       images: new Set(['https://example.org/image.png']), html: '<!doctype html><html><body><h1 id="safe">Rich mail</h1><script>window.emailScriptRan=true</script></body></html>'});
+    let mailboxHiddenDuringRead = false;
+    const checkReader = () => {
+      if (!runtime.views.get(nativeId).view.getVisible() || runtime.state().status !== 'ready') mailboxHiddenDuringRead = true;
+    };
+    native.on('did-start-loading', checkReader);
     await native.executeJavaScript(`(()=>{const f=document.createElement('iframe');f.sandbox='';f.src=${JSON.stringify(htmlUrl)};document.body.append(f);})()`);
     await until(() => native.mainFrame.frames.some((frame) => frame.url === htmlUrl), 'isolated email frame');
+    native.off('did-start-loading', checkReader);
+    assert.equal(mailboxHiddenDuringRead, false, 'opening a message keeps the rest of the mailbox visible');
     const frame = native.mainFrame.frames.find((candidate) => candidate.url === htmlUrl);
     await assert.rejects(frame.executeJavaScript('window.emailScriptRan'), 'Email frame must refuse script execution');
     assert.throws(() => runtime.assertSender({sender: native, senderFrame: frame}, 'veyro://mail/index.html', native), /ikke adgang/);

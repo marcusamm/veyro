@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="notifications" android:shortcutShortLabel="@string/notification_settings"
+        android:icon="@drawable/mail_icon">
+        <intent android:action="android.settings.APP_NOTIFICATION_SETTINGS">
+            <extra android:name="android.provider.extra.APP_PACKAGE" android:value="dk.veyro.mail" />
+        </intent>
+    </shortcut>
+</shortcuts>

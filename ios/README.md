@@ -15,5 +15,7 @@ Vil du installere appen på din egen iPhone, skal du tilslutte den til Mac’en.
 - Åbn en mappe, og søg efter mails. Når du åbner en mail, kan du svare, videresende den eller gemme en vedhæftet fil i Arkiver. Stryg på en mail i listen for at markere den som læst eller ulæst, arkivere den eller flytte den til papirkurven.
 - Skriv og send mail fra din egen postkasse. Hvis forbindelsen afbrydes under afsendelse, kan du tjekke mappen Sendt. Prøver du igen fra den åbne kladde med samme indhold, genbruger appen afsendelsesnøglen, så mailserveren kan genkende forsøget.
 - Brug **Glemt adgangskode?** på loginskærmen til en konto med en tilknyttet gendannelsesmail. En virksomhedsadministrator kan også nulstille medarbejderens adgangskode.
+- Brug **Vælg fra Arkiver** eller **Vælg billeder** under Vedhæftninger. Appen modtager kun de valgte filer. Der er plads til op til 30 filer og samlet 16 MB pr. mail.
+- Slå notifikationer til fra postkassen, hvis du vil have besked om nye mails, mens appen er aktiv. Valget kan ændres under **Konto → Notifikationer**. Beskeder på en lukket iPhone-app kræver en separat pushintegration.
 
 Appen gemmer sessionens adgangsnøgle i iPhones nøglering. Mailserveren bestemmer, hvornår sessionen udløber. Appen kræver netforbindelse for at hente og sende mail.

@@ -6,13 +6,16 @@ const webOrigin = 'https://mail.veyro.dk';
 const apiOrigin = 'https://post.veyro.dk/webmail-api';
 const bookmarks = new Set(['/forhaandsvisning', '/forhaandsvisning/', '/SOGo', '/SOGo/', '/SOGo/so', '/SOGo/so/']);
 const staticFiles = new Map([
+  ['/mail-icon-192.png', '/mail-icon-192.png'], ['/mail-icon-512.png', '/mail-icon-512.png'],
+  ['/theme.js', '/theme.js'], ['/theme.css', '/theme.css'],
+  ['/mail-notifications.js', '/mail-notifications.js'], ['/notification-worker.js', '/notification-worker.js'],
   ['/inbox.css', '/inbox.css'], ['/webmail.css', '/inbox.css'], ['/inbox.js', '/inbox.js'],
   ['/favicon.svg', '/favicon.svg'], ['/manrope.woff2', '/manrope.woff2'], ['/Manrope-OFL.txt', '/Manrope-OFL.txt'],
   ['/administration.css', '/administration.css'], ['/administration.js', '/administration.js'],
   ['/message-frame.js', '/message-frame.js'], ['/organizer.js', '/organizer.js'],
   ['/team.css', '/team.css'], ['/team.js', '/team.js'],
 ]);
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const policy = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 export function messageFramePolicy(images = false, origin = webOrigin) {
   return `default-src 'none'; script-src ${origin}/message-frame.js; style-src 'unsafe-inline'; img-src data:${images ? ' https:' : ''}; font-src 'none'; connect-src 'none'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox`;
 }
@@ -357,7 +360,7 @@ async function administrationPage(req: Request, env: Env, account: BrowserAccoun
     : status === 403 ? 'Din konto har ikke adgang til mailadministrationen.' : 'Mailadministrationen er midlertidigt utilgængelig.';
   const page = session.ok && data?.canManageOrganizations === true
     ? await asset(req, env, '/administration.html', true)
-    : localResponse(req, '<!doctype html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mailadministration · Veyro Mail</title><link rel="stylesheet" href="/administration.css"><main class="access"><h1>Mailadministration</h1><p>' + message + '</p><a href="' + account.prefix + '/">Åbn Veyro Mail</a></main></html>', status, 'text/html; charset=utf-8');
+    : localResponse(req, '<!doctype html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mailadministration · Veyro Mail</title><meta name="theme-color" content="#20211f"><script src="/theme.js"></script><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/administration.css"><main class="access"><h1>Mailadministration</h1><p>' + message + '</p><a href="' + account.prefix + '/">Åbn Veyro Mail</a></main></html>', status, 'text/html; charset=utf-8');
   const cookie = session.headers.get('Set-Cookie');
   if (cookie) page.headers.set('Set-Cookie', cookie);
   return page;
@@ -425,16 +428,36 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
     return response;
   }
   if (path === '/') return asset(req, env, '/inbox.html', true);
+  if (path === '/download/android' || path === '/download/iphone') {
+    const iphone = path === '/download/iphone';
+    const installer = await asset(req, env, iphone ? '/veyro-mail-iphone-beta.ipa' : '/veyro-mail-android-beta.apk');
+    if (installer.ok) {
+      installer.headers.set('Content-Type', iphone ? 'application/octet-stream' : 'application/vnd.android.package-archive');
+      const name = iphone ? 'Veyro-Mail-iPhone-beta.ipa' : 'Veyro-Mail-Android-beta.apk';
+      installer.headers.set('Content-Disposition', 'attachment; filename="' + name + '"');
+    }
+    return installer;
+  }
+  if (path === '/.well-known/assetlinks.json' || path === '/mail.webmanifest') {
+    const manifest = path === '/mail.webmanifest';
+    const response = await asset(req, env, manifest ? path : '/android-assetlinks.json');
+    if (response.ok) response.headers.set('Content-Type', manifest ? 'application/manifest+json' : 'application/json');
+    return response;
+  }
   const downloadPage = path === '/download' || path === '/download/';
-  if (downloadPage || installerPlatforms.has(path)) {
+  if (downloadPage) {
+    const page = await asset(req, env, '/download.html', true);
+    if (!page.ok || req.method === 'HEAD') return page;
+    const template = await page.text();
+    const release = await desktopRelease().catch(() => null);
+    const html = release ? template.replace('{{releaseVersion}}', release.version)
+      : template.replace(/<!-- desktop -->[\s\S]*?<!-- \/desktop -->/,
+        '<p class="download-note" role="status">Computerudgaven kan ikke hentes lige nu. Prøv igen om lidt.</p>');
+    return new Response(html, {headers:page.headers});
+  }
+  if (installerPlatforms.has(path)) {
     try {
       const release = await desktopRelease();
-      if (downloadPage) {
-        const page = await asset(req, env, '/download.html', true);
-        if (!page.ok || req.method === 'HEAD') return page;
-        const html = (await page.text()).replace('{{releaseVersion}}', release.version);
-        return new Response(html, {headers:page.headers});
-      }
       const headers = responseHeaders();
       headers.set('Location', release.installers.get(path)!);
       return new Response(null, {status:302, headers});

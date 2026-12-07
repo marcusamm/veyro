@@ -48,7 +48,7 @@ it('serves the version and three complete installer targets from each newly publ
       expect(page.headers.get('Cache-Control')).toBe('no-store');
       const body = await page.text();
       expect(body).toContain('Vælg din computer · ' + version + '</h2>');
-      expect([...body.matchAll(/href="(\/download\/[^"]+)"/g)].map(m => m[1]).sort()).toEqual(builds.map(b => b[0]));
+      expect([...body.matchAll(/href="(\/download\/[^"]+)"/g)].map(m => m[1]).sort()).toEqual(['/download/android', '/download/iphone', ...builds.map(b => b[0])]);
       const head = await serve(path, 'HEAD');
       expect(head.status).toBe(200);
       expect(await head.text()).toBe('');
@@ -80,7 +80,7 @@ it('withdraws every link when a signed release has a missing or invalid installe
     const doc = manifest('0.1.0-beta.6');
     change(doc);
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(signed(doc))));
-    for (const path of ['/download', ...builds.map(b => b[0])]) {
+    for (const path of builds.map(b => b[0])) {
       const response = await serve(path);
       expect(response.status).toBe(503);
       expect(response.headers.get('Location')).toBeNull();
@@ -99,12 +99,58 @@ it('does not offer an older release when the manifest is unavailable, oversized,
   ]) {
     vi.stubGlobal('fetch', vi.fn(async () => reply()));
     const page = await serve('/download');
-    expect(page.status).toBe(503);
-    expect(await page.text()).not.toContain('/download/windows');
+    expect(page.status).toBe(200);
+    const body = await page.text();
+    expect(body).not.toContain('/download/windows');
+    expect(body).toContain('href="/download/android"');
+    expect(body).toContain('href="/download/iphone"');
     const head = await serve('/download/windows', 'HEAD');
     expect(head.status).toBe(503);
     expect(head.headers.get('Location')).toBeNull();
     expect(await head.text()).toBe('');
+  }
+});
+
+it('serves mobile downloads, association and install metadata independently of the desktop release', async () => {
+  const fetchFeed = vi.fn();
+  vi.stubGlobal('fetch', fetchFeed);
+  for (const [path, name, mime] of [
+    ['/download/android', 'veyro-mail-android-beta.apk', 'application/vnd.android.package-archive'],
+    ['/download/iphone', 'veyro-mail-iphone-beta.ipa', 'application/octet-stream'],
+    ['/.well-known/assetlinks.json', 'android-assetlinks.json', 'application/json'],
+    ['/mail.webmanifest', 'mail.webmanifest', 'application/manifest+json'],
+  ]) {
+    // The deploy job obtains the actual, tested device build from the iOS release.
+    const bytes = path === '/download/iphone' ? Buffer.from('iPhone device build fixture') : readFileSync(new URL('./assets/' + name, import.meta.url));
+    const assets = {fetch: vi.fn(async () => new Response(bytes))};
+    for (const method of ['GET', 'HEAD']) {
+      const request = new Request('https://mail.veyro.dk' + path, {method});
+      const response = await gateway.fetch(request, {WEBMAIL_ENABLED:'1', ASSETS:assets});
+      expect(new URL(assets.fetch.mock.lastCall[0].url).pathname).toBe('/' + name);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toBe(mime);
+      const received = Buffer.from(await response.arrayBuffer());
+      expect(received.equals(method === 'HEAD' ? Buffer.alloc(0) : bytes)).toBe(true);
+      if (path === '/download/android') expect(response.headers.get('Content-Disposition')).toMatch(/attachment.*\.apk/);
+      if (path === '/download/iphone') expect(response.headers.get('Content-Disposition')).toMatch(/attachment.*\.ipa/);
+    }
+    expect((await serve(path, 'POST')).status).toBe(405);
+  }
+  const manifest = JSON.parse(readFileSync(new URL('./assets/mail.webmanifest', import.meta.url)));
+  expect(manifest).toMatchObject({display:'standalone', scope:'/', start_url:'/'});
+  for (const icon of manifest.icons) {
+    expect(readFileSync(new URL('./assets' + icon.src, import.meta.url)).subarray(1, 4).toString()).toBe('PNG');
+  }
+  expect(fetchFeed).not.toHaveBeenCalled();
+});
+
+it('returns a service error if the built mobile package is missing', async () => {
+  for (const path of ['/download/android', '/download/iphone']) {
+    const response = await gateway.fetch(new Request('https://mail.veyro.dk' + path), {
+      WEBMAIL_ENABLED:'1', ASSETS:{fetch:async () => new Response(null, {status:404})}
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.has('Content-Disposition')).toBe(false);
   }
 });
 

@@ -5,26 +5,34 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
+      - 'scripts/ios-beta-release.sh'
   push:
     branches: [main]
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
+      - 'scripts/ios-beta-release.sh'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ios-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 25
+    outputs:
+      release_tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Identify the iPhone source tree and build recipe
+        id: version
+        run: echo "tag=$(bash scripts/ios-beta-release.sh tag)" >> "$GITHUB_OUTPUT"
 
       - name: Compile the unsigned iPhone release
         working-directory: ios
@@ -32,7 +40,29 @@ jobs:
           xcodebuild -project VeyroMail.xcodeproj -scheme VeyroMail -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/VeyroMailRelease" \
             CODE_SIGNING_ALLOWED=NO build
-          test -s "$RUNNER_TEMP/VeyroMailRelease/Build/Products/Release-iphoneos/VeyroMail.app/VeyroMail"
+
+      - name: Package the unsigned iPhone app for personal signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/VeyroMailRelease/Build/Products/Release-iphoneos/VeyroMail.app"
+          plist="$app/Info.plist"
+          plutil -lint "$plist"
+          test "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = dk.veyro.mail
+          test "$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$plist")" = iPhoneOS
+          test "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = VeyroMail
+          test -x "$app/VeyroMail"
+          xcrun lipo "$app/VeyroMail" -verify_arch arm64
+          file "$app/VeyroMail" | grep -Eq 'Mach-O .*executable.*arm64'
+          xcrun vtool -arch arm64 -show-build "$app/VeyroMail" | grep -Eq '^[[:space:]]*platform[[:space:]]+(IOS|2)[[:space:]]*$'
+          test ! -e "$app/embedded.mobileprovision"
+          payload="$RUNNER_TEMP/VeyroMailUnsigned/Payload"
+          mkdir -p "$payload"
+          ditto "$app" "$payload/VeyroMail.app"
+          ipa="$RUNNER_TEMP/Veyro-Mail-iPhone-unsigned.ipa"
+          ditto -c -k --norsrc --keepParent "$payload" "$ipa"
+          unzip -tq "$ipa"
+          unzip -p "$ipa" Payload/VeyroMail.app/VeyroMail | cmp - "$app/VeyroMail"
 
       - name: Build and test on an available iPhone
         id: tests
@@ -105,3 +135,34 @@ jobs:
           path: ${{ runner.temp }}/VeyroMailArtifacts/
           if-no-files-found: ${{ steps.tests.outcome == 'success' && 'error' || 'ignore' }}
           retention-days: 7
+
+      - name: Save unsigned iPhone IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyro-Mail-iPhone-unsigned
+          path: ${{ runner.temp }}/Veyro-Mail-iPhone-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: simulator
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ needs.simulator.outputs.release_tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Veyro-Mail-iPhone-unsigned
+          path: ${{ runner.temp }}/iphone
+      - name: Publish the tested iPhone package for personal signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ios-beta-release.sh publish "$RUNNER_TEMP/iphone/Veyro-Mail-iPhone-unsigned.ipa"

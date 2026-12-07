@@ -1,9 +1,41 @@
 import SwiftUI
 
+enum MailTheme: String, CaseIterable {
+    case dark, light, system
+
+    var title: String {
+        switch self {
+        case .dark: "Mørkt"
+        case .light: "Lyst"
+        case .system: "Følg systemet"
+        }
+    }
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: nil
+        }
+    }
+}
+
+struct MailThemePicker: View {
+    @AppStorage("veyro-mail-theme") private var theme: MailTheme = .dark
+
+    var body: some View {
+        Picker("Tema", selection: $theme) {
+            ForEach(MailTheme.allCases, id: \.self) { choice in
+                Text(choice.title).tag(choice)
+            }
+        }
+    }
+}
+
 extension Color {
     static let mailPaper = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.09, green: 0.09, blue: 0.08, alpha: 1)
+            ? UIColor(red: 32/255, green: 33/255, blue: 31/255, alpha: 1)
             : UIColor(red: 0.98, green: 0.975, blue: 0.96, alpha: 1)
     })
 }

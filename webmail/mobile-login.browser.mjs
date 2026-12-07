@@ -8,6 +8,9 @@ import { chromium, devices, webkit } from 'playwright';
 const account = {email:'employee@example.test', password:'fixture-password'};
 const assets = new Map(await Promise.all(Object.entries({
   '/': ['inbox.html', 'text/html; charset=utf-8'],
+  '/theme.css': ['theme.css', 'text/css'],
+  '/theme.js': ['theme.js', 'text/javascript'],
+  '/mail-notifications.js': ['mail-notifications.js', 'text/javascript'],
   '/organizer.js': ['organizer.js', 'text/javascript'],
   '/inbox.js': ['inbox.js', 'text/javascript'],
   '/inbox.css': ['inbox.css', 'text/css'],

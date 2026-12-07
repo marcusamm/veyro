@@ -29,7 +29,6 @@ struct SignInView: View {
     @FocusState private var focus: Field?
     private enum Field { case email, password }
     @ScaledMetric private var topSpacing = 42.0
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ScrollView {
@@ -80,6 +79,9 @@ struct SignInView: View {
                 .disabled(!canSubmit)
                 Button("Glemt adgangskode?") { showRecovery = true }
                     .frame(minHeight: 44)
+                Menu {
+                    MailThemePicker()
+                } label: { Label("Indstillinger", systemImage: "gearshape") }
             }
             .frame(maxWidth: 430, alignment: .leading)
             .padding(.horizontal, 24)
@@ -87,7 +89,7 @@ struct SignInView: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(colorScheme == .dark ? Color(uiColor: .systemBackground) : Color(red: 0.979, green: 0.976, blue: 0.963))
+        .background(Color.mailPaper)
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showRecovery) { RecoveryView(store: store, address: email) }
     }

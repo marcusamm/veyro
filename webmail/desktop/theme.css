@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --appearance-bg: #20211f;
+    --appearance-ink: #faf8f3;
+    --appearance-muted: #c4c3bb;
+    --appearance-line: #494a45;
+    --appearance-border: #777872;
+    --appearance-field: #282926;
+    --appearance-hover: #30312d;
+    --appearance-selected: #3e3029;
+    --appearance-accent: #ff5a1f;
+    --appearance-accent-text: #ff996d;
+    --appearance-primary: #ff5a1f;
+    --appearance-primary-hover: #ff7949;
+    --appearance-on-primary: #0f0f0d;
+    --appearance-notice: #403522;
+    --appearance-notice-border: #786140;
+    --appearance-notice-ink: #ffd28a;
+    --appearance-error: #ffb5a9;
+    --appearance-error-bg: #472d29;
+    --appearance-overlay: #0009;
+    --appearance-shadow: #0005;
+  }
+}

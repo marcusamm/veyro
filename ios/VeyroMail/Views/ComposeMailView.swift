@@ -23,6 +23,8 @@ struct ComposeMailView: View {
     @State private var errorText: String?
     @State private var lastAttempt: MailDraft?
     @State private var retryKey = UUID()
+    @State private var attachments: [MailDraft.Upload]
+    @State private var importing = false
 
     private enum Field { case to, cc, subject, body }
 
@@ -35,6 +37,7 @@ struct ComposeMailView: View {
         _subject = State(initialValue: seed.draft.subject)
         _text = State(initialValue: seed.draft.text)
         _showCc = State(initialValue: !seed.draft.cc.isEmpty)
+        _attachments = State(initialValue: seed.draft.attachments)
     }
 
     private var draft: MailDraft {
@@ -43,6 +46,7 @@ struct ComposeMailView: View {
         edited.cc = cc.trimmingCharacters(in: .whitespacesAndNewlines)
         edited.subject = subject
         edited.text = text
+        edited.attachments = attachments
         return edited
     }
 
@@ -89,6 +93,7 @@ struct ComposeMailView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
+                MailAttachmentPicker(attachments: $attachments, importing: $importing, errorText: $errorText)
                 if let errorText {
                     Section {
                         Label(errorText, systemImage: "exclamationmark.circle")
@@ -116,7 +121,8 @@ struct ComposeMailView: View {
                     }
                     .accessibilityIdentifier("compose-send")
                     .accessibilityLabel(sending ? "Sender mail" : "Send mail")
-                    .disabled(sending || draft.to.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sending || importing || draft.to.isEmpty ||
+                              (attachments.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
             .interactiveDismissDisabled(sending || draft != seed.draft)

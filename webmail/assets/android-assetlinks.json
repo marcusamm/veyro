@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dk.veyro.mail",
+      "sha256_cert_fingerprints": [
+        "1D:42:FF:F9:1D:A6:AA:D3:E2:04:53:3A:51:41:42:6D:C3:4F:5C:D7:6B:34:84:92:15:B3:E1:F9:8F:2B:FA:40"
+      ]
+    }
+  }
+]

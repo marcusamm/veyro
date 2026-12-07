@@ -66,11 +66,11 @@ function originFixture() {
   return {sessions, events, fetchOrigin};
 }
 
-async function openBrowser(t, engine = chromium) {
+async function openBrowser(t, engine = chromium, options = {}) {
   const browser = await engine.launch(engine === chromium ? {channel:process.env.WEBMAIL_BROWSER} : {});
   t.after(() => browser.close());
   const device = engine === webkit ? devices['iPhone 13'] : {viewport:{width:1200,height:800}};
-  const context = await browser.newContext({...device, ignoreHTTPSErrors:true, serviceWorkers:'block'});
+  const context = await browser.newContext({...device, ...options, ignoreHTTPSErrors:true, serviceWorkers:'block'});
   const fixture = originFixture();
   const errors = [];
   const worker = router.runInNewContext({Request,Response,Headers,URL,URLSearchParams,TextEncoder,TextDecoder,Uint8Array,
@@ -261,4 +261,52 @@ test('mobile account switch protects the active draft; logout clears only the se
   await expectMailbox(page,primary);
   await openMenu(page);
   assert.equal(await page.locator('#account-slots').getByRole('link',{name:secondary,exact:true}).count(),0);
+});
+
+test('browser theme follows saved settings across mailboxes, tabs, reloads and OS changes', async t => {
+  const {origin, page, context} = await openBrowser(t, chromium, {colorScheme:'light'});
+  const background = target => target.locator('html').evaluate(el => getComputedStyle(el).backgroundColor);
+  const dark = 'rgb(32, 33, 31)';
+  assert.equal(await background(page), dark, 'dark is the default even on a light OS');
+  await login(page, primary);
+  await openMenu(page);
+  await page.getByRole('button', {name:'Indstillinger'}).click();
+  const select = page.getByLabel('Tema', {exact:true});
+  await select.selectOption('light');
+  assert.equal(await background(page), 'rgb(255, 255, 255)');
+  await page.getByRole('button', {name:'Luk',exact:true}).click();
+  const other = await context.newPage();
+  await other.goto(origin + '/u/' + 'a'.repeat(32) + '/');
+  assert.equal(await other.locator('html').getAttribute('data-mail-theme'), 'light');
+  await other.reload();
+  await other.locator('#gate [data-mail-settings]').click();
+  await other.getByLabel('Tema', {exact:true}).selectOption('system');
+  await page.waitForFunction(() => localStorage.getItem('veyro-mail-theme') === 'system');
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForFunction(() => document.documentElement.dataset.mailTheme === 'dark');
+  await page.locator('.message-row').click();
+  await page.getByText('Privat tekst til ' + primary, {exact:true}).waitFor();
+  await page.emulateMedia({media:'print'});
+  assert.equal(await page.locator('.mailbox').isVisible(), false);
+  assert.equal(await page.locator('.reader').isVisible(), true);
+  assert.equal(await page.locator('.letter-body').evaluate(el => getComputedStyle(el).color), 'rgb(21, 21, 21)');
+  await page.emulateMedia({media:'screen'});
+  for (const path of ['/team','/administration','/ai/om']) {
+    await page.goto(origin + path);
+    assert.equal(await background(page), dark, path);
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#20211f');
+  }
+  await page.emulateMedia({media:'print'});
+  assert.equal(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme), 'light');
+  assert.notEqual(await background(page), dark);
+});
+
+test('hosted desktop mail follows the native appearance even when the browser has a saved theme', async t => {
+  const {page} = await openBrowser(t, chromium, {userAgent:'Electron VeyroMailDesktop/7',colorScheme:'light'});
+  await page.evaluate(() => localStorage.setItem('veyro-mail-theme','dark'));
+  await page.reload();
+  assert.equal(await page.locator('html').getAttribute('data-mail-theme'), 'light');
+  assert.equal(await page.getByRole('button',{name:'Indstillinger'}).count(), 0);
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForFunction(() => document.documentElement.dataset.mailTheme === 'dark');
 });

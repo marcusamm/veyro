@@ -11,6 +11,7 @@ const second = 'a1'.repeat(16);
 const secondaryOwner = 'second@example.test';
 const assets = new Map([
   ['/ai', ['ai.html', 'text/html']], ['/ai/authorize', ['ai.html', 'text/html']],
+  ['/theme.js', ['theme.js', 'text/javascript']], ['/theme.css', ['theme.css', 'text/css']],
   ['/ai.js', ['ai.js', 'text/javascript']], ['/ai.css', ['ai.css', 'text/css']],
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']], ['/manrope.woff2', ['manrope.woff2', 'font/woff2']],
 ]);

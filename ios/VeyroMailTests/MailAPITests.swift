@@ -73,7 +73,7 @@ final class MailAPITests: XCTestCase {
         return MailAPI(vault: vault, configuration: config)
     }
 
-    private func body(_ request: URLRequest) throws -> [String: String] {
+    private func bodyData(_ request: URLRequest) throws -> Data {
         var data = request.httpBody ?? Data()
         if data.isEmpty, let stream = request.httpBodyStream {
             stream.open()
@@ -86,7 +86,11 @@ final class MailAPITests: XCTestCase {
                 data.append(contentsOf: buffer.prefix(count))
             }
         }
-        return try JSONDecoder().decode([String: String].self, from: data)
+        return data
+    }
+
+    private func body(_ request: URLRequest) throws -> [String: String] {
+        try JSONDecoder().decode([String: String].self, from: bodyData(request))
     }
 
     func testLoginRestoresOnlyCookieAndForgetsItOnExpiry() async throws {
@@ -214,6 +218,23 @@ final class MailAPITests: XCTestCase {
         XCTAssertTrue(receipt.sent)
         XCTAssertFalse(receipt.savedCopy)
         XCTAssertEqual(receipt.refused, ["b@sample.invalid"])
+    }
+
+    func testSendsSelectedFilesIncludingLargeAttachmentWithoutMessageText() async throws {
+        let api = client(TestVault(token))
+        let bytes = Data(repeating: 0xff, count: 300 * 1024)
+        let draft = MailDraft(to: "a@sample.invalid", subject: "Foto",
+                              attachments: [.init(filename: "foto.jpg", content: bytes)])
+        FixtureProtocol.handle { request in
+            if request.url?.path == "/api/session" { return .init(json: self.sessionBody) }
+            XCTAssertEqual(request.url?.path, "/api/send")
+            let payload = try XCTUnwrap(try JSONSerialization.jsonObject(with: self.bodyData(request)) as? [String: Any])
+            let attachments = try XCTUnwrap(payload["attachments"] as? [[String: String]])
+            XCTAssertEqual(attachments, [["filename": "foto.jpg", "content": bytes.base64EncodedString()]])
+            return .init(json: #"{"sent":true,"savedCopy":true}"#)
+        }
+        let receipt = try await api.send(draft, idempotencyKey: UUID())
+        XCTAssertTrue(receipt.sent)
     }
 
     func testScopedAttachmentAndEarlySizeLimit() async throws {

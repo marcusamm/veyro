@@ -1,0 +1,64 @@
+/* Mail UI colours. Message documents keep the sender's own stylesheet. */
+:root {
+  color-scheme: light;
+  --mail-bg: #f4f2ec;
+  --mail-surface: #fff;
+  --mail-panel: #faf9f6;
+  --mail-hover: #edeae2;
+  --mail-selected: #f6e8da;
+  --mail-ink: #201f1a;
+  --mail-muted: #615e55;
+  --mail-line: #d7d5ca;
+  --mail-input-line: #b6b2a7;
+  --mail-accent: #e4480b;
+  --mail-link: #89401c;
+  --mail-button: #24231e;
+  --mail-button-hover: #443c33;
+  --mail-button-ink: #fff;
+  --mail-focus: #a53a12;
+  --mail-good: #235a39;
+  --mail-good-bg: #e8f3e9;
+  --mail-warning: #714516;
+  --mail-warning-bg: #fff3da;
+  --mail-error: #912f1c;
+  --mail-error-bg: #fff0ec;
+  --mail-avatar: #ebc7a6;
+  --mail-avatar-ink: #453427;
+}
+@media screen {
+  html:not([data-mail-theme="light"]) {
+    color-scheme: dark;
+    --mail-bg: #20211f;
+    --mail-surface: #20211f;
+    --mail-panel: #262724;
+    --mail-hover: #30312d;
+    --mail-selected: #403127;
+    --mail-ink: #faf8f3;
+    --mail-muted: #c4c3bb;
+    --mail-line: #494a45;
+    --mail-input-line: #777872;
+    --mail-accent: #ff5a1f;
+    --mail-link: #ffab83;
+    --mail-button: #ff5a1f;
+    --mail-button-hover: #ff996d;
+    --mail-button-ink: #0f0f0d;
+    --mail-focus: #ff996d;
+    --mail-good: #a5ddb0;
+    --mail-good-bg: #243c2b;
+    --mail-warning: #ffd28a;
+    --mail-warning-bg: #403522;
+    --mail-error: #ffb5a9;
+    --mail-error-bg: #472d29;
+    --mail-avatar: #493529;
+    --mail-avatar-ink: #ffd7bd;
+  }
+}
+html, dialog { color:var(--mail-ink); background:var(--mail-surface) }
+html { accent-color:var(--mail-focus) }
+.mail-theme-control { display:grid; gap:.4rem; margin:1.2rem 0; font-weight:650 }
+.mail-theme-control select { min-height:2.75rem; padding:.45rem .65rem; border:1px solid var(--mail-input-line); border-radius:.45rem; color:var(--mail-ink); background:var(--mail-panel); font:inherit }
+.mail-theme-control select:focus-visible { outline:3px solid var(--mail-focus); outline-offset:2px }
+@media print {
+  html, body { color-scheme:light; background:white !important; color:#151515 }
+  :root { --mail-bg:white; --mail-panel:white; --mail-ink:#151515; --mail-muted:#444 }
+}

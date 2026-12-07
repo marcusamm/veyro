@@ -3,12 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf9f6">
+  <meta name="theme-color" content="#20211f">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
   <meta name="robots" content="noindex,nofollow">
   <title>Veyro Mail</title>
+  <link rel="manifest" href="/mail.webmanifest">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/inbox.css">
   <script src="/organizer.js" defer></script>
+  <script src="/mail-notifications.js" defer></script>
   <script src="/inbox.js" defer></script>
 </head>
 <body class="entry">
@@ -29,6 +33,7 @@
         </section>
         <a data-mailbox-page href="team#chat">Virksomhedschat</a>
         <a data-mailbox-page href="team#intranet">Intranet og dokumenter</a>
+        <button type="button" data-mail-settings hidden aria-haspopup="dialog">Indstillinger</button>
         <button type="button" id="open-password">Skift adgangskode</button>
         <button type="button" id="open-recovery-settings">Gendannelsesmail</button>
         <a data-mailbox-page href="ai">AI-forbindelser</a>
@@ -98,6 +103,7 @@
           <p id="login-accounts-status" class="slot-status" role="status" hidden></p>
           <button type="button" class="inline-action" id="retry-accounts" hidden>Hent postkasser igen</button>
         </nav>
+        <button type="button" class="inline-action" data-mail-settings hidden aria-haspopup="dialog">Indstillinger</button>
       </section>
       <div class="mail-art" aria-hidden="true"><div class="envelope"><div class="envelope-flap"></div><img src="/favicon.svg" alt="" width="48" height="48"><span class="postmark">mail.veyro.dk</span></div></div>
     </div>
@@ -119,6 +125,11 @@
           <label id="label-filter-wrap" hidden><span class="visually-hidden">Filtrér efter etiket</span><select id="label-filter"></select></label>
           <button id="sender-filter" class="filter-chip" type="button" hidden></button>
         </div>
+        <aside id="notification-offer" class="notification-offer" hidden aria-label="Notifikationer">
+          <p>Vil du have besked om nye mails, mens postkassen er åben?</p>
+          <button type="button" class="secondary" id="notification-enable">Slå til</button>
+          <button type="button" class="inline-action" id="notification-dismiss">Nej tak</button>
+        </aside>
       </div>
       <div class="list-scroll" id="list-scroll">
         <ul class="message-list" id="messages" aria-label="Mails"></ul>
@@ -132,6 +143,23 @@
       <div id="paper"></div>
     </section>
   </main>
+  <dialog id="mail-settings" class="account-dialog" aria-labelledby="mail-settings-title">
+    <h2 id="mail-settings-title">Indstillinger</h2>
+    <div class="mail-theme-control">
+      <label for="mail-theme-choice">Tema</label>
+      <select id="mail-theme-choice">
+        <option value="dark">Mørkt</option>
+        <option value="light">Lyst</option>
+        <option value="system">Følg systemet</option>
+      </select>
+    </div>
+    <section id="notification-settings" class="notification-settings" hidden>
+      <h3>Notifikationer</h3>
+      <p id="notification-status" role="status"></p>
+      <button type="button" class="secondary" id="notification-toggle"></button>
+    </section>
+    <form method="dialog"><button class="secondary">Luk</button></form>
+  </dialog>
   <dialog id="add-account-dialog" class="account-dialog" aria-labelledby="add-account-title">
     <h2 id="add-account-title">Tilføj postkasse</h2>
     <div class="provider-choices">
@@ -229,10 +257,13 @@
       <label for="cc">Cc</label><input id="cc" type="text" autocomplete="off" inputmode="email" maxlength="4000">
       <label for="subject">Emne</label><input id="subject" type="text" maxlength="500">
       <label for="body">Besked</label><textarea id="body" rows="8" maxlength="500000" required></textarea>
-      <div class="compose-files">
-        <button id="attach-files" type="button" disabled class="secondary" aria-describedby="attachment-limit"><span class="glyph" data-icon="clip" aria-hidden="true"></span>Vedhæft filer</button>
+      <div class="compose-files" role="group" aria-labelledby="attachment-caption">
+        <span id="attachment-caption">Vedhæft fra</span>
+        <button id="attach-files" type="button" disabled class="secondary" aria-describedby="attachment-limit"><span class="glyph" data-icon="clip" aria-hidden="true"></span>Arkiver</button>
+        <button id="attach-photos" type="button" disabled class="secondary" aria-describedby="attachment-limit">Billeder</button>
         <span class="file-note" id="attachment-limit">Maks. 30 filer og 16 MiB i alt</span>
         <input id="attachment-input" type="file" disabled multiple hidden aria-label="Vælg vedhæftede filer">
+        <input id="photo-input" type="file" accept="image/*" disabled multiple hidden aria-label="Vælg billeder">
       </div>
       <ul id="draft-files" aria-label="Valgte vedhæftede filer" aria-live="polite" hidden></ul>
       <p class="error" id="attachment-error" role="alert" hidden></p>
