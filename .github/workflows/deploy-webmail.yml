@@ -4,12 +4,18 @@ on:
   pull_request:
     paths:
       - 'webmail/**'
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+      - 'scripts/ios-beta-release.sh'
       - 'ops/webmail-google-oauth.sealed.json'
       - '.github/workflows/deploy-webmail.yml'
   push:
     branches: [main]
     paths:
       - 'webmail/**'
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+      - 'scripts/ios-beta-release.sh'
       - 'ops/webmail-google-oauth.sealed.json'
       - '.github/workflows/deploy-webmail.yml'
   workflow_dispatch:
@@ -95,6 +101,12 @@ jobs:
               node webmail/desktop/fixtures/mail-client.browser.cjs
               node webmail/desktop/fixtures/shell.browser.cjs
             '
+      - name: Hent den testede iPhone-app til egen signering
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        timeout-minutes: 32
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ios-beta-release.sh fetch webmail/assets/veyro-mail-iphone-beta.ipa
       - name: Installer værktøj til forseglede OAuth-registreringer
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
@@ -122,6 +134,16 @@ jobs:
           fetch=(curl --silent --show-error --connect-timeout 5 --max-time 20)
           apk_digest=$(sha256sum webmail/assets/veyro-mail-android-beta.apk | cut -d' ' -f1)
 
+          ipa_digest=$(sha256sum webmail/assets/veyro-mail-iphone-beta.ipa | cut -d' ' -f1)
+
+          check_iphone() {
+            local result
+            result=$("${fetch[@]}" -D "$page.ipa.headers" -o "$page.ipa" -w '%{http_code} %{content_type}' "$base/download/iphone") || return 1
+            [[ "$result" == '200 application/octet-stream' ]] || return 1
+            tr -d '\r' < "$page.ipa.headers" | grep -Fix 'content-disposition: attachment; filename="Veyro-Mail-iPhone-beta.ipa"' > /dev/null || return 1
+            [[ "$(sha256sum "$page.ipa" | cut -d' ' -f1)" == "$ipa_digest" ]]
+          }
+
           check_android() {
             local result
             result=$("${fetch[@]}" -o "$page.apk" -w '%{http_code} %{content_type}' "$base/download/android") || return 1
@@ -148,6 +170,7 @@ jobs:
             result=$("${fetch[@]}" -o "$page.download" -w '%{http_code}' "$base/download") || return 1
             [[ "$result" == 200 ]] && grep -Fq 'href="/download/windows"' "$page.download" || return 1
             grep -Fq 'href="/download/android"' "$page.download" || return 1
+            grep -Fq 'href="/download/iphone"' "$page.download" || return 1
             result=$("${fetch[@]}" -o "$page.team" -w '%{http_code}' "$base/team") || return 1
             [[ "$result" == 200 ]] && grep -Fq 'src="/team.js"' "$page.team" || return 1
             result=$("${fetch[@]}" -o "$page.team-session" -w '%{http_code}' "$base/api/team/bootstrap") || return 1
@@ -175,8 +198,8 @@ jobs:
 
           [[ "$mode" == 0 || "$mode" == 1 ]]
           for attempt in {1..12}; do
-            if check_entry && check_android; then break; fi
-            if [[ "$attempt" == 12 ]]; then echo "Kontrollen af webmail eller Android-udgivelsen fejlede (WEBMAIL_ENABLED=$mode)"; exit 1; fi
+            if check_entry && check_android && check_iphone; then break; fi
+            if [[ "$attempt" == 12 ]]; then echo "Kontrollen af webmail, Android eller iPhone fejlede (WEBMAIL_ENABLED=$mode)"; exit 1; fi
             sleep 5
           done
           if [[ "$mode" == 1 ]]; then

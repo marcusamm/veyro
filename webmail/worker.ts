@@ -54,7 +54,6 @@ const uploadLimits = new Map([
 ]);
 
 interface Env {
-  VEYRO_MAIL_TESTFLIGHT_URL?: string;
   WEBMAIL_ENABLED?: string;
   VEYRO_MAIL_ORIGIN_TOKEN?: string;
   VEYRO_GOOGLE_WEB_OAUTH?: string;
@@ -429,13 +428,15 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
     return response;
   }
   if (path === '/') return asset(req, env, '/inbox.html', true);
-  if (path === '/download/android') {
-    const apk = await asset(req, env, '/veyro-mail-android-beta.apk');
-    if (apk.ok) {
-      apk.headers.set('Content-Type', 'application/vnd.android.package-archive');
-      apk.headers.set('Content-Disposition', 'attachment; filename="Veyro-Mail-Android-beta.apk"');
+  if (path === '/download/android' || path === '/download/iphone') {
+    const iphone = path === '/download/iphone';
+    const installer = await asset(req, env, iphone ? '/veyro-mail-iphone-beta.ipa' : '/veyro-mail-android-beta.apk');
+    if (installer.ok) {
+      installer.headers.set('Content-Type', iphone ? 'application/octet-stream' : 'application/vnd.android.package-archive');
+      const name = iphone ? 'Veyro-Mail-iPhone-beta.ipa' : 'Veyro-Mail-Android-beta.apk';
+      installer.headers.set('Content-Disposition', 'attachment; filename="' + name + '"');
     }
-    return apk;
+    return installer;
   }
   if (path === '/.well-known/assetlinks.json' || path === '/mail.webmanifest') {
     const manifest = path === '/mail.webmanifest';
@@ -447,11 +448,7 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
   if (downloadPage) {
     const page = await asset(req, env, '/download.html', true);
     if (!page.ok || req.method === 'HEAD') return page;
-    const invitation = env.VEYRO_MAIL_TESTFLIGHT_URL ?? '';
-    const iphone = /^https:\/\/testflight\.apple\.com\/join\/[A-Za-z0-9]{8}$/.test(invitation)
-      ? '<a href="' + invitation + '"><span>iPhone <small>Installér betaen via TestFlight</small></span><span aria-hidden="true">↗</span></a>'
-      : '<div class="download-platform-status">iPhone <small>Betaen er endnu ikke udgivet til iPhone.</small></div>';
-    const template = (await page.text()).replace('{{iphoneDownload}}', iphone);
+    const template = await page.text();
     const release = await desktopRelease().catch(() => null);
     const html = release ? template.replace('{{releaseVersion}}', release.version)
       : template.replace(/<!-- desktop -->[\s\S]*?<!-- \/desktop -->/,

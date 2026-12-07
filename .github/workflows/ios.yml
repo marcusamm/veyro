@@ -5,26 +5,34 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
+      - 'scripts/ios-beta-release.sh'
   push:
     branches: [main]
     paths:
       - 'ios/**'
       - '.github/workflows/ios.yml'
+      - 'scripts/ios-beta-release.sh'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ios-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   simulator:
     runs-on: macos-26
     timeout-minutes: 25
+    outputs:
+      release_tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Identify the iPhone source tree and build recipe
+        id: version
+        run: echo "tag=$(bash scripts/ios-beta-release.sh tag)" >> "$GITHUB_OUTPUT"
 
       - name: Compile the unsigned iPhone release
         working-directory: ios
@@ -135,3 +143,26 @@ jobs:
           path: ${{ runner.temp }}/Veyro-Mail-iPhone-unsigned.ipa
           if-no-files-found: error
           retention-days: 3
+
+  publish:
+    needs: simulator
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ needs.simulator.outputs.release_tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Veyro-Mail-iPhone-unsigned
+          path: ${{ runner.temp }}/iphone
+      - name: Publish the tested iPhone package for personal signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ios-beta-release.sh publish "$RUNNER_TEMP/iphone/Veyro-Mail-iPhone-unsigned.ipa"

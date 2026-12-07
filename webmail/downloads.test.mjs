@@ -48,7 +48,7 @@ it('serves the version and three complete installer targets from each newly publ
       expect(page.headers.get('Cache-Control')).toBe('no-store');
       const body = await page.text();
       expect(body).toContain('Vælg din computer · ' + version + '</h2>');
-      expect([...body.matchAll(/href="(\/download\/[^"]+)"/g)].map(m => m[1]).sort()).toEqual(['/download/android', ...builds.map(b => b[0])]);
+      expect([...body.matchAll(/href="(\/download\/[^"]+)"/g)].map(m => m[1]).sort()).toEqual(['/download/android', '/download/iphone', ...builds.map(b => b[0])]);
       const head = await serve(path, 'HEAD');
       expect(head.status).toBe(200);
       expect(await head.text()).toBe('');
@@ -103,7 +103,7 @@ it('does not offer an older release when the manifest is unavailable, oversized,
     const body = await page.text();
     expect(body).not.toContain('/download/windows');
     expect(body).toContain('href="/download/android"');
-    expect(body).toContain('Betaen er endnu ikke udgivet til iPhone.');
+    expect(body).toContain('href="/download/iphone"');
     const head = await serve('/download/windows', 'HEAD');
     expect(head.status).toBe(503);
     expect(head.headers.get('Location')).toBeNull();
@@ -116,10 +116,12 @@ it('serves mobile downloads, association and install metadata independently of t
   vi.stubGlobal('fetch', fetchFeed);
   for (const [path, name, mime] of [
     ['/download/android', 'veyro-mail-android-beta.apk', 'application/vnd.android.package-archive'],
+    ['/download/iphone', 'veyro-mail-iphone-beta.ipa', 'application/octet-stream'],
     ['/.well-known/assetlinks.json', 'android-assetlinks.json', 'application/json'],
     ['/mail.webmanifest', 'mail.webmanifest', 'application/manifest+json'],
   ]) {
-    const bytes = readFileSync(new URL('./assets/' + name, import.meta.url));
+    // The deploy job obtains the actual, tested device build from the iOS release.
+    const bytes = path === '/download/iphone' ? Buffer.from('iPhone device build fixture') : readFileSync(new URL('./assets/' + name, import.meta.url));
     const assets = {fetch: vi.fn(async () => new Response(bytes))};
     for (const method of ['GET', 'HEAD']) {
       const request = new Request('https://mail.veyro.dk' + path, {method});
@@ -130,6 +132,7 @@ it('serves mobile downloads, association and install metadata independently of t
       const received = Buffer.from(await response.arrayBuffer());
       expect(received.equals(method === 'HEAD' ? Buffer.alloc(0) : bytes)).toBe(true);
       if (path === '/download/android') expect(response.headers.get('Content-Disposition')).toMatch(/attachment.*\.apk/);
+      if (path === '/download/iphone') expect(response.headers.get('Content-Disposition')).toMatch(/attachment.*\.ipa/);
     }
     expect((await serve(path, 'POST')).status).toBe(405);
   }
@@ -141,16 +144,13 @@ it('serves mobile downloads, association and install metadata independently of t
   expect(fetchFeed).not.toHaveBeenCalled();
 });
 
-it('offers the native iPhone download only for an Apple TestFlight invitation', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, {status:503})));
-  const invite = 'https://testflight.apple.com/join/ABcd1234';
-  for (const value of [undefined, 'https://example.com/join/ABcd1234', invite + '?extra', invite]) {
-    const page = await gateway.fetch(new Request('https://mail.veyro.dk/download'), {
-      WEBMAIL_ENABLED:'1', VEYRO_MAIL_TESTFLIGHT_URL:value, ASSETS:{fetch:async () => new Response(html)}
+it('returns a service error if the built mobile package is missing', async () => {
+  for (const path of ['/download/android', '/download/iphone']) {
+    const response = await gateway.fetch(new Request('https://mail.veyro.dk' + path), {
+      WEBMAIL_ENABLED:'1', ASSETS:{fetch:async () => new Response(null, {status:404})}
     });
-    const body = await page.text();
-    expect(body.includes('href="' + invite + '"')).toBe(value === invite);
-    expect(body.includes('endnu ikke udgivet til iPhone')).toBe(value !== invite);
+    expect(response.status).toBe(503);
+    expect(response.headers.has('Content-Disposition')).toBe(false);
   }
 });
 

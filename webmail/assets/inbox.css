@@ -64,7 +64,7 @@ h1:focus, h2:focus { outline: none; }
 .download-options li a:hover > span:last-child { background: var(--mail-button-hover); }
 .download-help { margin-top: .85rem; }
 .download-platforms { display: grid; min-width: 0; gap: 2.5rem; }
-.download-platform-status { padding: 1.15rem .25rem; font-size: clamp(1.18rem, 2.3vw, 1.65rem); font-weight: 650; letter-spacing: -.04em; }
+.download-help p + p { margin-top: .75rem; }
 .download-help summary { padding: .8rem 0; font-size: .92rem; font-weight: 650; cursor: pointer; }
 .download-help summary:focus-visible { outline: 3px solid var(--mail-focus); outline-offset: 2px; }
 .download-help p, .download-note { color: var(--mail-muted); font-size: .86rem; line-height: 1.65; }
