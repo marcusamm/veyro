@@ -27,6 +27,15 @@ struct MailboxView: View {
     @State private var mutating = Set<MailLocation>()
     @State private var compose: ComposeSeed?
     @State private var notice: String?
+    @StateObject private var notifications = MailNotifications()
+    @AppStorage("mail-notification-question-dismissed") private var dismissedNotificationQuestion = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+
+    private var notificationInbox: String? {
+        guard scenePhase == .active, notifications.permission == .authorized else { return nil }
+        return folders.first { $0.role == "inbox" }?.id
+    }
 
     private var folder: MailFolder? { folders.first { $0.id == folderID } }
     private var key: MailSearch {
@@ -36,6 +45,13 @@ struct MailboxView: View {
     var body: some View {
         NavigationStack {
             List {
+                if notifications.permission == .notDetermined && !dismissedNotificationQuestion {
+                    Section("Vil du have besked om nye mails?") {
+                        Button("Tillad notifikationer") { Task { await notifications.request() } }
+                            .disabled(notifications.requesting)
+                        Button("Ikke nu") { dismissedNotificationQuestion = true }
+                    }
+                }
                 if let folderError { MailProblem(text: folderError, retry: loadFolders) }
                 if let listError {
                     MailProblem(text: listError) { await fetch(key, more: failedNextPage) }
@@ -105,6 +121,10 @@ struct MailboxView: View {
                 }
             }
             .task { if !receivedFolders { await loadFolders() } }
+            .task(id: scenePhase) { if scenePhase == .active { await notifications.refresh() } }
+            .task(id: notificationInbox) {
+                if let inbox = notificationInbox { await notifications.watch(store, inbox: inbox) }
+            }
             .task(id: key) {
                 if displayed != key { await fetch(key, debounce: !key.query.isEmpty) }
             }
@@ -163,7 +183,16 @@ struct MailboxView: View {
             }
             .accessibilityIdentifier("mail-compose")
             Menu {
-                Section("Indstillinger") { MailThemePicker() }
+                Section("Indstillinger") {
+                    MailThemePicker()
+                    Button("Notifikationer") {
+                        if notifications.permission == .notDetermined {
+                            Task { await notifications.request() }
+                        } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                            openURL(url)
+                        }
+                    }
+                }
                 Section(store.email) {
                     if store.canManageOrganizations, let url = URL(string: "https://mail.veyro.dk/administration") {
                         Link(destination: url) { Label("Mailadministration på web", systemImage: "safari") }

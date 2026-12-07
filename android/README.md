@@ -2,6 +2,10 @@
 
 Android-betaen åbner `https://mail.veyro.dk/` som en Trusted Web Activity. Android-browseren håndterer webmailens session, kontoskift, Google-login og filvælger. Browseren kan vise sin adresselinje ved login på andre domæner, og hvis den ikke kan bekræfte Veyro-domænet. Betaversionen kræver Android 7.0 eller nyere og en browser installeret på enheden.
 
+Vælg notifikationer i webmailen for at få Androids tilladelsesdialog på Android 13 og nyere. Langtryk på appikonet og vælg **Notifikationer** for at ændre valget. På Android 7.0 ligger det samme valg under Androids appoplysninger. Et verificeret domæne og en browser med TWA-notifikationsunderstøttelse giver notifikationer på Veyro Mails Android-kanal. I browserens reservevisning bruger notifikationer browserens egne tilladelser.
+
+Når du vedhæfter dokumenter eller billeder, giver systemvælgeren webmailen adgang til de valgte filer.
+
 ## Byg en opdatering
 
 Brug JDK 17, Android SDK Platform 36 og Build Tools 36.0.0. Angiv `JAVA_HOME` og `ANDROID_HOME`. Opdatér `versionName` og øg `versionCode` i `build.gradle` for hver ny APK.

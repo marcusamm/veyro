@@ -144,7 +144,9 @@ actor MailAPI {
             _ = try Self.messagePath(source.id)
             _ = try Self.folderQuery(source.folder)
         }
-        let body = try JSONEncoder().encode(draft)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let body = try encoder.encode(draft)
         let data = try await authenticated(path: "/api/send", body: body, key: idempotencyKey)
         let receipt = try decode(SendReceipt.self, from: data)
         guard receipt.sent else { throw MailAPIError.invalidResponse }
@@ -227,7 +229,8 @@ actor MailAPI {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let cookie { req.setValue(Self.cookieName + "=" + cookie, forHTTPHeaderField: "Cookie") }
         if let body {
-            guard body.count <= 256 * 1024 else { throw MailAPIError.tooLarge }
+            let limit = path == "/api/send" ? 24 * 1024 * 1024 : 256 * 1024
+            guard body.count <= limit else { throw MailAPIError.tooLarge }
             req.httpMethod = "POST"
             req.httpBody = body
             req.setValue(Self.origin, forHTTPHeaderField: "Origin")

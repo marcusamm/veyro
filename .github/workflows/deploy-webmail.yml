@@ -40,12 +40,13 @@ jobs:
         shell: bash
         run: |
           apk=webmail/assets/veyro-mail-android-beta.apk
-          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
-          "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/veyro-apk-signers"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          if [[ ! -x "$signer" ]]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"; fi
+          "$signer" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/veyro-apk-signers"
           certificate=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/veyro-apk-signers")
-          [[ "$certificate" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$certificate" =~ ^[0-9a-f]{64}$ ]] || { echo "Missing APK certificate fingerprint"; exit 1; }
           package=$("$(dirname "$signer")/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-          [[ "$package" == 'dk.veyro.mail' ]]
+          [[ "$package" == 'dk.veyro.mail' ]] || { echo "Unexpected Android package: $package"; exit 1; }
           jq -e --arg package "$package" --arg certificate "$certificate" '
             any(.[];
               .target.namespace == "android_app" and .target.package_name == $package

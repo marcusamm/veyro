@@ -51,6 +51,13 @@ struct MailPage: Decodable, Sendable {
 }
 
 struct MailDraft: Encodable, Equatable, Sendable {
+    struct Upload: Encodable, Equatable, Sendable {
+        static let byteLimit = 16 * 1024 * 1024
+        static let countLimit = 30
+        let filename: String
+        let content: Data
+    }
+
     struct SourceFiles: Encodable, Equatable, Sendable {
         let id: String
         let folder: String
@@ -63,8 +70,9 @@ struct MailDraft: Encodable, Equatable, Sendable {
     var replyToId: String? = nil
     var replyToFolder: String? = nil
     var forwardFiles: SourceFiles? = nil
+    var attachments: [Upload] = []
 
-    private enum CodingKeys: String, CodingKey { case to, cc, subject, text, replyToId, replyToFolder, forwardFiles }
+    private enum CodingKeys: String, CodingKey { case to, cc, subject, text, replyToId, replyToFolder, forwardFiles, attachments }
 
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
@@ -75,6 +83,7 @@ struct MailDraft: Encodable, Equatable, Sendable {
         try values.encodeIfPresent(replyToId, forKey: .replyToId)
         try values.encodeIfPresent(replyToFolder, forKey: .replyToFolder)
         try values.encodeIfPresent(forwardFiles, forKey: .forwardFiles)
+        if !attachments.isEmpty { try values.encode(attachments, forKey: .attachments) }
     }
 }
 

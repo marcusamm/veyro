@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct VeyroMailApp: App {
+    @UIApplicationDelegateAdaptor(MailAppDelegate.self) private var appDelegate
     @StateObject private var store: MailStore
     @AppStorage("veyro-mail-theme") private var theme: MailTheme = .dark
     @Environment(\.scenePhase) private var scenePhase
