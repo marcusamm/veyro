@@ -206,6 +206,11 @@ dialog::backdrop { background: rgb(37 32 23 / 37%); }
 #draft textarea { min-height: 8rem; line-height: 1.55; resize: vertical; }
 .compose-files { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .75rem; margin-top: .8rem; }
 .compose-files .file-note { margin: 0; }
+.notification-offer { margin-top:.8rem; padding:.7rem .8rem; border:1px solid var(--mail-line); border-radius:.5rem; }
+.notification-offer p, .notification-settings p { margin:0 0 .45rem; color:var(--mail-muted); font-size:.88rem; }
+.notification-offer button + button { margin-left:.4rem; }
+.notification-settings { margin:1.2rem 0; }
+.notification-settings h3 { margin:0 0 .4rem; font-size:1rem; }
 #draft-files { list-style: none; margin: .55rem 0 0; padding: 0; }
 #draft-files li { display: flex; align-items: center; gap: .6rem; padding: .2rem .15rem; border-bottom: 1px solid var(--line); font-size: .88rem; }
 #draft-files .filename { flex: 1; min-width: 0; overflow-wrap: anywhere; }

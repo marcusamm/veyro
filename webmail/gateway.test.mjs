@@ -182,14 +182,15 @@ describe('Veyro Mail gateway', () => {
     expect(await result.text()).toBe(shell);
     expect(result.headers.get('Cache-Control')).toContain('no-store');
     expect(result.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+    expect(result.headers.get('Content-Security-Policy')).toContain("worker-src 'self'");
     expect(result.headers.get('X-DNS-Prefetch-Control')).toBe('off');
     expect(result.headers.get('Strict-Transport-Security')).toMatch(/^max-age=[1-9]\d*(?:;|$)/i);
     expect(result.headers.has('Location')).toBe(false);
-    for (const file of ['theme.js', 'theme.css', 'inbox.js', 'inbox.css', 'webmail.css', 'favicon.svg', 'manrope.woff2']) {
+    for (const file of ['theme.js', 'theme.css', 'inbox.js', 'inbox.css', 'webmail.css', 'favicon.svg', 'manrope.woff2', 'mail-notifications.js', 'notification-worker.js']) {
       expect((await fetch('/' + file + '?irrelevant=1', init)).status).toBe(200);
     }
     const requests = assets.mock.calls.map(call => new Request(...call));
-    expect(requests.map(req => new URL(req.url).pathname)).toEqual(['/inbox.html', '/theme.js', '/theme.css', '/inbox.js', '/inbox.css', '/inbox.css', '/favicon.svg', '/manrope.woff2']);
+    expect(requests.map(req => new URL(req.url).pathname)).toEqual(['/inbox.html', '/theme.js', '/theme.css', '/inbox.js', '/inbox.css', '/inbox.css', '/favicon.svg', '/manrope.woff2', '/mail-notifications.js', '/notification-worker.js']);
     for (const req of requests) {
       expect(new URL(req.url).search).toBe('');
       expect(req.headers.has('Cookie')).toBe(false);

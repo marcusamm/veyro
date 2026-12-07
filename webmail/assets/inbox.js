@@ -103,6 +103,11 @@
   let draftFiles = [];
   const maxDraftFiles = 30;
   const maxDraftFileBytes = 16 * 1024 * 1024;
+  const mailNotifications = window.createMailNotifications?.({
+    inboxFolder: () => folders.find(item => item.role === 'inbox')?.id,
+    readInbox: (id, signal) => api('messages?' + new URLSearchParams({folder:id}), {signal}),
+    verifyMailbox: verifyCurrentMailbox,
+  });
   let catalog = {labels:[], hidden:[], pending:[]};
   let readerItem = null, senderFilter = '', availableLabels = [];
   let pendingLink = new URLSearchParams(location.hash.slice(1));
@@ -164,6 +169,7 @@
   }
   byId('show-password').onclick = () => revealPassword(byId('password').type === 'password');
   function loggedOut(reason = '') {
+    mailNotifications?.stop();
     if (reason && session && hasDraft()) reason += ' Den usendte kladde i denne fane blev kasseret, da sessionen ophørte.';
     session = null;
     sidebarView = sidebarLabel = ''; extraExpanded = true; showMobileFolders(false);
@@ -211,6 +217,7 @@
     if (typeof data.email !== 'string' || !data.email.trim() || typeof data.csrfToken !== 'string' || !data.csrfToken || external !== (data.external === true)) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
     session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: !external && data.canManageLabels === true,
       canSendAttachments: data.capabilities?.sendAttachments === true};
+    void mailNotifications?.start(session);
     updateAttachmentPicker();
     clearMailboxLinks();
     byId('external-password').value = '';
@@ -928,6 +935,7 @@
       do {
         result = await api('messages?' + params, {signal: request.signal});
         if (request.signal.aborted) return;
+        if (folder.role === 'inbox' && params.size === 1) void mailNotifications?.poll(result);
         for (const item of result.messages || []) {
           if (['all','important','starred','labels'].includes(view) && (!item.folder || !sourceOf(item)))
             throw new ApiError('Mailens oprindelige mappe mangler. Opdater visningen.', 409);
@@ -1417,10 +1425,14 @@
     return updateMessage(snoozeTarget, 'snooze', {until: until.toISOString()}, 'Udsat til ' + dateTime.format(until) + '.');
   });
   function refreshInbox() {
-    if (document.hidden || !session || !folder || document.querySelector('dialog[open]')) return;
+    if (document.hidden || !session || !folder || document.querySelector('dialog[open]')) {
+      void mailNotifications?.poll();
+      return;
+    }
     if (!folderRequest) loadFolders(true);
     if (!listRequest && !changing.size && menu.hidden && !['scheduled', 'subscriptions'].includes(sidebarView))
-      loadList(false, true);
+      void loadList(false, true).finally(() => mailNotifications?.poll());
+    else void mailNotifications?.poll();
   }
   window.addEventListener('focus', refreshInbox);
   window.addEventListener('online', refreshInbox);
@@ -1734,7 +1746,8 @@
   }
   function updateAttachmentPicker() {
     const supported = session?.canSendAttachments === true;
-    byId('attach-files').disabled = byId('attachment-input').disabled = sending || !supported;
+    for (const id of ['attach-files', 'attachment-input', 'attach-photos', 'photo-input'])
+      byId(id).disabled = sending || !supported;
     byId('attachment-limit').textContent = supported ? 'Maks. 30 filer og 16 MiB i alt' : 'Vedhæftninger er midlertidigt utilgængelige.';
   }
   async function refreshAttachmentCapability(owner) {
@@ -1754,7 +1767,8 @@
     return owner.canSendAttachments;
   }
   byId('attach-files').onclick = () => { if (session?.canSendAttachments) byId('attachment-input').click(); };
-  byId('attachment-input').onchange = event => {
+  byId('attach-photos').onclick = () => { if (session?.canSendAttachments) byId('photo-input').click(); };
+  byId('photo-input').onchange = byId('attachment-input').onchange = event => {
     const picked = Array.from(event.target.files);
     event.target.value = '';
     if (!session?.canSendAttachments || sending || !picked.length) return;

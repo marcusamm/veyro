@@ -44,7 +44,8 @@ jobs:
           test "$(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$plist")" = iPhoneOS
           test "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = VeyroMail
           test -x "$app/VeyroMail"
-          xcrun lipo -verify_arch arm64 "$app/VeyroMail"
+          xcrun lipo "$app/VeyroMail" -verify_arch arm64
+          file "$app/VeyroMail" | grep -Eq 'Mach-O .*executable.*arm64'
           xcrun vtool -arch arm64 -show-build "$app/VeyroMail" | grep -Eq '^[[:space:]]*platform[[:space:]]+(IOS|2)[[:space:]]*$'
           test ! -e "$app/embedded.mobileprovision"
           payload="$RUNNER_TEMP/VeyroMailUnsigned/Payload"

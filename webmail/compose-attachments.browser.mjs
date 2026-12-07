@@ -62,7 +62,7 @@ test('selected files survive closing and retries, preserve binary bytes, and cle
   const {page, state, apiCalls} = await mailbox(t);
   await page.locator('#compose').click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button',{name:'Vedhæft filer'}).press('Enter');
+  await page.getByRole('button',{name:'Arkiver', exact:true}).press('Enter');
   await (await chooser).setFiles(files);
   await page.locator('#recipient').fill('recipient@example.test');
   await page.locator('#close-compose').click();
@@ -124,6 +124,26 @@ test('attachment changes renew retry key; invalid batch, keyboard removal, disca
   assert.equal(await page.locator('#draft-files li').count(), 0);
 });
 
+test('the mobile composer combines selected photos and documents in one message', async t => {
+  const {page, apiCalls} = await mailbox(t, webkit);
+  const photo = {name:'kvittering.jpg', mimeType:'image/jpeg', buffer:Buffer.from([255,216,255,217])};
+  await page.locator('#compose').click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', {name:'Billeder', exact:true}).click();
+  const picker = await chooser;
+  assert.equal(picker.isMultiple(), true);
+  assert.equal(await picker.element().getAttribute('accept'), 'image/*');
+  assert.equal(await picker.element().getAttribute('capture'), null);
+  await picker.setFiles(photo);
+  await page.locator('#attachment-input').setInputFiles(files[0]);
+  await page.locator('#recipient').fill('recipient@example.test');
+  await page.locator('#send').click();
+  await page.locator('#composer').waitFor({state:'hidden'});
+  assert.deepEqual(apiCalls[0].body.attachments, [photo, files[0]].map(file => ({
+    filename:file.name, content:file.buffer.toString('base64'),
+  })));
+});
+
 test('unreadable files identify the failed selection and keep the draft available for retry or removal', async t => {
   const {page, apiCalls} = await mailbox(t);
   await page.locator('#compose').click();
@@ -178,6 +198,8 @@ test('an old origin keeps uploads unavailable and still accepts ordinary text ma
   await page.locator('#compose').click();
   assert.equal(await page.locator('#attach-files').isDisabled(), true);
   assert.equal(await page.locator('#attachment-input').isDisabled(), true);
+  assert.equal(await page.locator('#attach-photos').isDisabled(), true);
+  assert.equal(await page.locator('#photo-input').isDisabled(), true);
   await page.getByText('Vedhæftninger er midlertidigt utilgængelige.').waitFor();
   await page.locator('#recipient').fill('recipient@example.test');
   await page.locator('#body').fill('Almindelig mail');

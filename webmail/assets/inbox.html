@@ -12,6 +12,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/inbox.css">
   <script src="/organizer.js" defer></script>
+  <script src="/mail-notifications.js" defer></script>
   <script src="/inbox.js" defer></script>
 </head>
 <body class="entry">
@@ -124,6 +125,11 @@
           <label id="label-filter-wrap" hidden><span class="visually-hidden">Filtrér efter etiket</span><select id="label-filter"></select></label>
           <button id="sender-filter" class="filter-chip" type="button" hidden></button>
         </div>
+        <aside id="notification-offer" class="notification-offer" hidden aria-label="Notifikationer">
+          <p>Vil du have besked om nye mails, mens postkassen er åben?</p>
+          <button type="button" class="secondary" id="notification-enable">Slå til</button>
+          <button type="button" class="inline-action" id="notification-dismiss">Nej tak</button>
+        </aside>
       </div>
       <div class="list-scroll" id="list-scroll">
         <ul class="message-list" id="messages" aria-label="Mails"></ul>
@@ -147,6 +153,11 @@
         <option value="system">Følg systemet</option>
       </select>
     </div>
+    <section id="notification-settings" class="notification-settings" hidden>
+      <h3>Notifikationer</h3>
+      <p id="notification-status" role="status"></p>
+      <button type="button" class="secondary" id="notification-toggle"></button>
+    </section>
     <form method="dialog"><button class="secondary">Luk</button></form>
   </dialog>
   <dialog id="add-account-dialog" class="account-dialog" aria-labelledby="add-account-title">
@@ -246,10 +257,13 @@
       <label for="cc">Cc</label><input id="cc" type="text" autocomplete="off" inputmode="email" maxlength="4000">
       <label for="subject">Emne</label><input id="subject" type="text" maxlength="500">
       <label for="body">Besked</label><textarea id="body" rows="8" maxlength="500000" required></textarea>
-      <div class="compose-files">
-        <button id="attach-files" type="button" disabled class="secondary" aria-describedby="attachment-limit"><span class="glyph" data-icon="clip" aria-hidden="true"></span>Vedhæft filer</button>
+      <div class="compose-files" role="group" aria-labelledby="attachment-caption">
+        <span id="attachment-caption">Vedhæft fra</span>
+        <button id="attach-files" type="button" disabled class="secondary" aria-describedby="attachment-limit"><span class="glyph" data-icon="clip" aria-hidden="true"></span>Arkiver</button>
+        <button id="attach-photos" type="button" disabled class="secondary" aria-describedby="attachment-limit">Billeder</button>
         <span class="file-note" id="attachment-limit">Maks. 30 filer og 16 MiB i alt</span>
         <input id="attachment-input" type="file" disabled multiple hidden aria-label="Vælg vedhæftede filer">
+        <input id="photo-input" type="file" accept="image/*" disabled multiple hidden aria-label="Vælg billeder">
       </div>
       <ul id="draft-files" aria-label="Valgte vedhæftede filer" aria-live="polite" hidden></ul>
       <p class="error" id="attachment-error" role="alert" hidden></p>

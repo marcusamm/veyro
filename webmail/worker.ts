@@ -8,13 +8,14 @@ const bookmarks = new Set(['/forhaandsvisning', '/forhaandsvisning/', '/SOGo', '
 const staticFiles = new Map([
   ['/mail-icon-192.png', '/mail-icon-192.png'], ['/mail-icon-512.png', '/mail-icon-512.png'],
   ['/theme.js', '/theme.js'], ['/theme.css', '/theme.css'],
+  ['/mail-notifications.js', '/mail-notifications.js'], ['/notification-worker.js', '/notification-worker.js'],
   ['/inbox.css', '/inbox.css'], ['/webmail.css', '/inbox.css'], ['/inbox.js', '/inbox.js'],
   ['/favicon.svg', '/favicon.svg'], ['/manrope.woff2', '/manrope.woff2'], ['/Manrope-OFL.txt', '/Manrope-OFL.txt'],
   ['/administration.css', '/administration.css'], ['/administration.js', '/administration.js'],
   ['/message-frame.js', '/message-frame.js'], ['/organizer.js', '/organizer.js'],
   ['/team.css', '/team.css'], ['/team.js', '/team.js'],
 ]);
-const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const policy = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 export function messageFramePolicy(images = false, origin = webOrigin) {
   return `default-src 'none'; script-src ${origin}/message-frame.js; style-src 'unsafe-inline'; img-src data:${images ? ' https:' : ''}; font-src 'none'; connect-src 'none'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox`;
 }
