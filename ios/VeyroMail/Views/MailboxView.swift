@@ -163,6 +163,7 @@ struct MailboxView: View {
             }
             .accessibilityIdentifier("mail-compose")
             Menu {
+                Section("Indstillinger") { MailThemePicker() }
                 Section(store.email) {
                     if store.canManageOrganizations, let url = URL(string: "https://mail.veyro.dk/administration") {
                         Link(destination: url) { Label("Mailadministration på web", systemImage: "safari") }

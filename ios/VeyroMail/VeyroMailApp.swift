@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct VeyroMailApp: App {
     @StateObject private var store: MailStore
+    @AppStorage("veyro-mail-theme") private var theme: MailTheme = .dark
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -41,16 +42,17 @@ struct VeyroMailApp: App {
                     .padding()
                 }
                 if scenePhase != .active && store.phase == .signedIn {
-                    Color(uiColor: .systemBackground).ignoresSafeArea()
+                    Color.mailPaper.ignoresSafeArea()
                         .overlay { VeyroMark().frame(width: 54, height: 54) }
                         .accessibilityHidden(true)
                 }
             }
             .tint(Color(uiColor: .init { traits in
                 traits.userInterfaceStyle == .dark
-                    ? UIColor(red: 1, green: 0.53, blue: 0.33, alpha: 1)
+                    ? UIColor(red: 1, green: 153/255, blue: 109/255, alpha: 1)
                     : UIColor(red: 0.66, green: 0.22, blue: 0.07, alpha: 1)
             }))
+            .preferredColorScheme(theme.scheme)
             .task { await store.restore() }
         }
     }

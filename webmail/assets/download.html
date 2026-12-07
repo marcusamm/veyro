@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f4f2ec">
+  <meta name="theme-color" content="#20211f">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
   <title>Hent appen · Veyro Mail</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/inbox.css">
@@ -18,9 +20,22 @@
   </header>
   <main class="download-main">
     <header class="download-intro">
-      <h1>Veyro Mail til din computer<span aria-hidden="true">.</span></h1>
+      <h1>Hent Veyro Mail<span aria-hidden="true">.</span></h1>
       <p>Saml dine mailkonti i én app. Med en Veyro-firmakonto får du også virksomhedschat og intranet.</p>
     </header>
+    <div class="download-platforms">
+    <section class="download-options" aria-labelledby="mobile-heading">
+      <h2 id="mobile-heading">Til telefonen · Beta</h2>
+      <ul>
+        <li><a href="/download/android" download><span>Android <small>Hent den signerede beta · .apk</small></span><span aria-hidden="true">↓</span></a></li>
+        <li>{{iphoneDownload}}</li>
+      </ul>
+      <details class="download-help">
+        <summary>Sådan installerer du på Android</summary>
+        <p>Åbn den hentede APK. Hvis Android spørger, vælg <strong>Indstillinger → Tillad fra denne kilde</strong> for den app, du åbner filen med. Gå tilbage, og tryk <strong>Installér</strong>. Du kan slå tilladelsen fra igen bagefter.</p>
+      </details>
+    </section>
+    <!-- desktop -->
     <section class="download-options" aria-labelledby="download-heading">
       <h2 id="download-heading">Vælg din computer · {{releaseVersion}}</h2>
       <ul>
@@ -34,6 +49,8 @@
       </details>
       <p class="download-note">Google-login i betaen kræver en invitation som testbruger. Windows kan vise “Ukendt udgiver”, og macOS kan blokere åbning, fordi betaen endnu ikke er notariseret af Apple.</p>
     </section>
+    <!-- /desktop -->
+    </div>
   </main>
 </body>
 </html>

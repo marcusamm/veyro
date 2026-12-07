@@ -22,3 +22,4 @@ enabled = false
 [vars]
 # Set to 0 to display the maintenance page.
 WEBMAIL_ENABLED = "1"
+# Set VEYRO_MAIL_TESTFLIGHT_URL here when Veyro has an active public invitation for its iPhone app.

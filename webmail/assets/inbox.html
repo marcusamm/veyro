@@ -3,9 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#faf9f6">
+  <meta name="theme-color" content="#20211f">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
   <meta name="robots" content="noindex,nofollow">
   <title>Veyro Mail</title>
+  <link rel="manifest" href="/mail.webmanifest">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/inbox.css">
   <script src="/organizer.js" defer></script>
@@ -29,6 +32,7 @@
         </section>
         <a data-mailbox-page href="team#chat">Virksomhedschat</a>
         <a data-mailbox-page href="team#intranet">Intranet og dokumenter</a>
+        <button type="button" data-mail-settings hidden aria-haspopup="dialog">Indstillinger</button>
         <button type="button" id="open-password">Skift adgangskode</button>
         <button type="button" id="open-recovery-settings">Gendannelsesmail</button>
         <a data-mailbox-page href="ai">AI-forbindelser</a>
@@ -98,6 +102,7 @@
           <p id="login-accounts-status" class="slot-status" role="status" hidden></p>
           <button type="button" class="inline-action" id="retry-accounts" hidden>Hent postkasser igen</button>
         </nav>
+        <button type="button" class="inline-action" data-mail-settings hidden aria-haspopup="dialog">Indstillinger</button>
       </section>
       <div class="mail-art" aria-hidden="true"><div class="envelope"><div class="envelope-flap"></div><img src="/favicon.svg" alt="" width="48" height="48"><span class="postmark">mail.veyro.dk</span></div></div>
     </div>
@@ -132,6 +137,18 @@
       <div id="paper"></div>
     </section>
   </main>
+  <dialog id="mail-settings" class="account-dialog" aria-labelledby="mail-settings-title">
+    <h2 id="mail-settings-title">Indstillinger</h2>
+    <div class="mail-theme-control">
+      <label for="mail-theme-choice">Tema</label>
+      <select id="mail-theme-choice">
+        <option value="dark">Mørkt</option>
+        <option value="light">Lyst</option>
+        <option value="system">Følg systemet</option>
+      </select>
+    </div>
+    <form method="dialog"><button class="secondary">Luk</button></form>
+  </dialog>
   <dialog id="add-account-dialog" class="account-dialog" aria-labelledby="add-account-title">
     <h2 id="add-account-title">Tilføj postkasse</h2>
     <div class="provider-choices">

@@ -36,6 +36,22 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - run: npx tsc -p webmail/tsconfig.json
       - run: npx vitest run --config webmail/vitest.config.mjs
+      - name: Kontrollér Android-betaens signatur og domænetilknytning
+        shell: bash
+        run: |
+          apk=webmail/assets/veyro-mail-android-beta.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/veyro-apk-signers"
+          certificate=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/veyro-apk-signers")
+          [[ "$certificate" =~ ^[0-9a-f]{64}$ ]]
+          package=$("$(dirname "$signer")/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          [[ "$package" == 'dk.veyro.mail' ]]
+          jq -e --arg package "$package" --arg certificate "$certificate" '
+            any(.[];
+              .target.namespace == "android_app" and .target.package_name == $package
+              and (.relation | index("delegate_permission/common.handle_all_urls") != null)
+              and any(.target.sha256_cert_fingerprints[]; (ascii_downcase | gsub(":"; "")) == $certificate)
+            )' webmail/assets/android-assetlinks.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -103,6 +119,17 @@ jobs:
           page="$RUNNER_TEMP/webmail.html"
           mode=$(node -e 'const { unstable_readConfig } = require("wrangler"); console.log(unstable_readConfig({ config: "webmail/wrangler.toml" }).vars.WEBMAIL_ENABLED)')
           fetch=(curl --silent --show-error --connect-timeout 5 --max-time 20)
+          apk_digest=$(sha256sum webmail/assets/veyro-mail-android-beta.apk | cut -d' ' -f1)
+
+          check_android() {
+            local result
+            result=$("${fetch[@]}" -o "$page.apk" -w '%{http_code} %{content_type}' "$base/download/android") || return 1
+            [[ "$result" == '200 application/vnd.android.package-archive' ]] || return 1
+            [[ "$(sha256sum "$page.apk" | cut -d' ' -f1)" == "$apk_digest" ]] || return 1
+            result=$("${fetch[@]}" -o "$page.assetlinks" -w '%{http_code} %{content_type}' "$base/.well-known/assetlinks.json") || return 1
+            [[ "$result" == '200 application/json' ]] || return 1
+            cmp -s webmail/assets/android-assetlinks.json "$page.assetlinks"
+          }
 
           check_entry() {
             local result path
@@ -119,6 +146,7 @@ jobs:
             grep -Fq 'id="mail-menu"' "$page" || return 1
             result=$("${fetch[@]}" -o "$page.download" -w '%{http_code}' "$base/download") || return 1
             [[ "$result" == 200 ]] && grep -Fq 'href="/download/windows"' "$page.download" || return 1
+            grep -Fq 'href="/download/android"' "$page.download" || return 1
             result=$("${fetch[@]}" -o "$page.team" -w '%{http_code}' "$base/team") || return 1
             [[ "$result" == 200 ]] && grep -Fq 'src="/team.js"' "$page.team" || return 1
             result=$("${fetch[@]}" -o "$page.team-session" -w '%{http_code}' "$base/api/team/bootstrap") || return 1
@@ -146,8 +174,8 @@ jobs:
 
           [[ "$mode" == 0 || "$mode" == 1 ]]
           for attempt in {1..12}; do
-            if check_entry; then break; fi
-            if [[ "$attempt" == 12 ]]; then echo "Forsiden svarede forkert for WEBMAIL_ENABLED=$mode"; exit 1; fi
+            if check_entry && check_android; then break; fi
+            if [[ "$attempt" == 12 ]]; then echo "Kontrollen af webmail eller Android-udgivelsen fejlede (WEBMAIL_ENABLED=$mode)"; exit 1; fi
             sleep 5
           done
           if [[ "$mode" == 1 ]]; then
@@ -160,6 +188,6 @@ jobs:
           for asset in forhaandsvisning.js forhaandsvisning.css; do
             [[ "$("${fetch[@]}" -o /dev/null -w '%{http_code}' "$base/$asset")" == 404 ]] || { echo "$asset er stadig offentligt"; exit 1; }
           done
-          for asset in inbox.js inbox.css webmail.css favicon.svg manrope.woff2 message-frame.js team.js team.css; do
+          for asset in inbox.js inbox.css webmail.css theme.js theme.css favicon.svg manrope.woff2 message-frame.js team.js team.css; do
             [[ "$("${fetch[@]}" -o "$page" -w '%{http_code}' "$base/$asset")" == 200 && -s "$page" ]] || { echo "Mangler $asset"; exit 1; }
           done
