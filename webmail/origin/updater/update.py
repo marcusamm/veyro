@@ -28,12 +28,12 @@ REPO = "marcusamm/veyro"
 REPO_ID = 1424161959
 WORKFLOW_ID = 431141669
 WORKFLOW = ".github/workflows/deploy-webmail.yml"
-BASELINE = "3a2f58ddc001b3f5e81b56ab6e9797dc44b11077"
+BASELINE = "9cec6c77e958ede2ded02b9cd585862211e590c9"
 SNOOZE_RUNTIME = "d1c64bfc3a2105fa7a047ee35786aa720727106949455bbf662c2c4abf96dcad"
 SNOOZE = "2c9fb7db90944c1bd2f64d1ffbdeb7585d252fb6c46df044b096e30a441bcb78"
 ALLOWED = frozenset("""account.py ai_connector.py ai_grants.py app.py company_organizer.py
 email_css.py mail_categories.py mail_labels.py mail_views.py mailstore.py message_view.py
-org_admin_client.py remembered_sessions.py rich_email.py snooze.py team.py""".split())
+org_admin_client.py remembered_sessions.py rich_email.py snooze.py team.py web_push.py mail_push_dispatch.py""".split())
 RUNTIME = ALLOWED | {"org_admin.py", "org_broker.py", "requirements.txt"}
 TRACKED = RUNTIME | {"Dockerfile", "compose.yaml"}
 MAX_BYTES = 2 * 1024 * 1024
