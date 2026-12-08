@@ -10,7 +10,7 @@ Installér de tre gennemgåede filer som root via den eksisterende administratio
 install -d -o root -g root -m 0755 /usr/local/lib/veyro-mail-api-updater
 install -o root -g root -m 0755 update.py /usr/local/lib/veyro-mail-api-updater/update.py
 install -o root -g root -m 0644 veyro-mail-api-update.service veyro-mail-api-update.timer /etc/systemd/system/
-/usr/bin/python3 -I /usr/local/lib/veyro-mail-api-updater/update.py bootstrap --commit 3a2f58ddc001b3f5e81b56ab6e9797dc44b11077
+/usr/bin/python3 -I /usr/local/lib/veyro-mail-api-updater/update.py bootstrap --commit 9cec6c77e958ede2ded02b9cd585862211e590c9
 /usr/bin/python3 -I /usr/local/lib/veyro-mail-api-updater/update.py check
 systemctl daemon-reload
 systemctl enable --now veyro-mail-api-update.timer
@@ -21,6 +21,8 @@ Bootstrap kontrollerer den installerede kildekode, Git-objekterne på `main`, de
 
 - Den lokale `/etc/veyro-webmail-api/compose.yaml` har sin egen SHA-256. Den opløste Compose-konfiguration for `api` skal samtidig svare til den kørende container.
 - `snooze.py` på gæstens disk har SHA-256 `2c9fb7db90944c1bd2f64d1ffbdeb7585d252fb6c46df044b096e30a441bcb78`. Den kørende `/app/snooze.py` har SHA-256 `d1c64bfc3a2105fa7a047ee35786aa720727106949455bbf662c2c4abf96dcad`. Bygningen arver denne fil fra det oprindelige image. Ændringer af filen kræver særskilt afstemning.
+
+Den angivne revision indeholder webpush. På en gæst med en ældre baseline kræver overgangen en gennemgået installation af de nye Python-pakker og moduler, backup af det eksisterende image og updaterens tilstand samt kontrol af API og mailtransport. De efterfølgende kildeopdateringer bruger den samme timer.
 
 En vellykket bootstrap fastholder det oprindelige Docker-image som `veyro-api-updater:base` og gemmer tilstanden under `/var/lib/veyro-mail-api-updater/` med adgang for root. Driftsfiler, updater og systemd-enheder installeres gennem den særskilte administrationsadgang ved senere ændringer. Gæsten henter aldrig en ny udgave af updater-programmet automatisk.
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from queue import Full, Queue
 
 from cryptography.fernet import Fernet
-from flask import Flask, g, jsonify, redirect, request, send_file
+from flask import Flask, g, has_request_context, jsonify, redirect, request, send_file
 from imapclient.exceptions import IMAPClientAbortError, LoginError
 import pymysql
 from werkzeug.exceptions import HTTPException
@@ -28,6 +28,8 @@ import ai_connector
 import company_organizer
 import mailstore
 import mail_views
+import mail_push_dispatch
+import web_push
 import org_admin_client
 import remembered_sessions
 import snooze
@@ -49,12 +51,13 @@ RECOVERY_KEY = secrets.token_bytes(32)
 COOKIE = "__Host-veyro_session"
 KEY = Fernet(Fernet.generate_key())
 REMEMBERED = remembered_sessions.Store()
+PUSH = web_push.Store()
 SCHEDULED = company_organizer.Schedule()
 SESSIONS = {}
 EXTERNAL_COOKIE = "__Host-veyro_external"
 OAUTH_COOKIE = "__Host-veyro_oauth"
 EXTERNAL_SESSIONS = {}
-EXTERNAL_STORE = remembered_sessions.Store("/var/lib/veyro-webmail/external-sessions.sqlite3", secret_limit=36000)
+EXTERNAL_STORE = remembered_sessions.Store("/var/lib/veyro-webmail/external-sessions.sqlite3", secret_limit=48000)
 OAUTH_ATTEMPTS = {}
 LIMITS = {}
 DELIVERIES = {}
@@ -247,7 +250,7 @@ def gateway():
     g.sid = sid
 
 
-def authenticated_session(sid):
+def authenticated_session(sid, *, background=False):
     with TABLE:
         candidate = SESSIONS.get(sid)
     stored = REMEMBERED.get(sid) if candidate is None else None
@@ -272,7 +275,7 @@ def authenticated_session(sid):
                 if current is None and stored is None:
                     raise MailError("Log ind for at fortsætte.", 401)
                 csrf = current.csrf if current else stored["csrf"]
-                if request.method == "POST" and not safe_equal(request.headers.get("X-CSRF-Token"), csrf):
+                if not background and request.method == "POST" and not safe_equal(request.headers.get("X-CSRF-Token"), csrf):
                     raise MailError("Sikkerhedskontrollen mislykkedes.", 403)
                 expected = current.generation if current else stored["generation"]
                 if not generation or generation != expected:
@@ -285,11 +288,14 @@ def authenticated_session(sid):
                 if current is None:
                     current = Session(address, stored["password"], None, generation,
                                       csrf=stored["csrf"], remembered_until=stored["expires"])
+                    if background:
+                        current.touched = now - IDLE
                     with TABLE:
                         if len(SESSIONS) >= 128:
                             raise MailError("For mange aktive sessioner. Prøv igen senere.", 503)
                         SESSIONS[sid] = current
-                current.touched = now
+                if not background:
+                    current.touched = now
                 return current
     finally:
         if retired:
@@ -593,6 +599,7 @@ def start_session(address, password, *, remember=False):
         with old.lock:
             old.close()
             old.secret = b""
+    forget_push_session(old_sid)
     response = jsonify(public_session(current))
     response.set_cookie(COOKIE, sid, secure=True, httponly=True, samesite="Lax", path="/",
                         max_age=remembered_sessions.LIFETIME if remember else None)
@@ -874,19 +881,27 @@ def logout():
             g.session.close()
             g.session.secret = b""
             g.session.recovery = None
+    forget_push_session(g.sid)
     response = jsonify(ok=True)
     response.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Lax")
     return response
 
 
 def operation(fn, retry=True):
-    current = g.session
-    registry, store = (EXTERNAL_SESSIONS, EXTERNAL_STORE) if g.get("external_slot") else (SESSIONS, REMEMBERED)
-    if not current.lock.acquire(timeout=15):
+    return session_operation(g.session, g.sid, bool(g.get("external_slot")), fn, retry=retry)
+
+
+def session_operation(current, sid, external, fn, *, retry=True, background=False):
+    registry, store = (EXTERNAL_SESSIONS, EXTERNAL_STORE) if external else (SESSIONS, REMEMBERED)
+    if not current.lock.acquire(timeout=0.1 if background else 15):
         raise MailError("Postkassen er optaget. Prøv igen.", 503)
     try:
         with TABLE:
-            if registry.get(g.sid) is not current or not current.secret:
+            if background and registry.get(sid) is not current:
+                # The idle-cache janitor may have detached a valid remembered
+                # login after authentication. Resolve its durable state next poll.
+                raise MailError("Kontoforbindelsen er ændret.", 409)
+            if registry.get(sid) is not current or not current.secret or current.expired(time.monotonic()):
                 raise MailError("Log ind igen.", 401)
         for attempt in range(2):
             try:
@@ -895,10 +910,10 @@ def operation(fn, retry=True):
                 current.close()
                 with SESSION_STATE:
                     try:
-                        store.delete(g.sid)
+                        store.delete(sid)
                     finally:
                         with TABLE:
-                            registry.pop(g.sid, None)
+                            registry.pop(sid, None)
                         current.secret = b""
                 raise MailError("Log ind igen.", 401) from None
             except (IMAPClientAbortError, OSError):
@@ -1167,10 +1182,32 @@ class ExternalSession(Session):
         self.refresh_pending = False
         super().__init__(address, json.dumps(credential), client, hashlib.sha256(slot.encode()).hexdigest(), **kwargs)
 
+    def remember_push_registration(self):
+        # The Worker can supply OAuth client configuration only during requests.
+        # Keep it with the already-encrypted refresh grant until this login ends.
+        cred = json.loads(self.password())
+        if "refresh" not in cred:
+            return
+        registration = account.web_registration(cred["provider"])
+        if registration == cred.get("pushRegistration"):
+            return
+        cred["pushRegistration"] = registration
+        value = json.dumps(cred)
+        if self.remembered_until and not EXTERNAL_STORE.replace_secret(self.sid, value):
+            raise account.ProviderGrantExpired("Log ind igen.", 401)
+        self.secret = KEY.encrypt(value.encode())
+        self.refresh_pending = False
+
     def credential(self):
         cred = json.loads(self.password())
         if "refresh" in cred and not self.refresh_pending and time.time() + 90 >= cred["expires"]:
-            cred = account.provider_tokens(cred["provider"], {"grant_type": "refresh_token", "refresh_token": cred["refresh"]})
+            push_registration = cred.get("pushRegistration")
+            if push_registration and has_request_context():
+                push_registration = account.web_registration(cred["provider"])
+            cred = account.provider_tokens(cred["provider"], {"grant_type": "refresh_token", "refresh_token": cred["refresh"]},
+                                           registration=push_registration)
+            if push_registration:
+                cred["pushRegistration"] = push_registration
             self.secret = KEY.encrypt(json.dumps(cred).encode())
             self.refresh_pending = bool(self.remembered_until)
         if self.refresh_pending:
@@ -1196,7 +1233,7 @@ def external_profile(current):
                 canManageOrganizations=False, canManageRecovery=False, canManageLabels=False)
 
 
-def external_authenticated(sid, slot):
+def external_authenticated(sid, slot, *, background=False):
     with SESSION_STATE:
         with TABLE:
             current = EXTERNAL_SESSIONS.get(sid)
@@ -1208,16 +1245,19 @@ def external_authenticated(sid, slot):
         elif not stored or not safe_equal(stored["generation"], hashlib.sha256(slot.encode()).hexdigest()):
             raise MailError("Log ind for at fortsætte.", 401)
         csrf = current.csrf if current else stored["csrf"]
-        if request.method == "POST" and not safe_equal(request.headers.get("X-CSRF-Token"), csrf):
+        if not background and request.method == "POST" and not safe_equal(request.headers.get("X-CSRF-Token"), csrf):
             raise MailError("Sikkerhedskontrollen mislykkedes.", 403)
         if current is None:
             current = ExternalSession(sid, stored["email"], json.loads(stored["password"]), None, slot,
                                       csrf=csrf, remembered_until=stored["expires"])
+            if background:
+                current.touched = now - IDLE
             with TABLE:
                 if len(EXTERNAL_SESSIONS) >= 96:
                     raise MailError("For mange åbne postkasser. Prøv igen senere.", 503)
                 EXTERNAL_SESSIONS[sid] = current
-        current.touched = now
+        if not background:
+            current.touched = now
         return current
 
 
@@ -1272,6 +1312,7 @@ def open_external(address, cred, remember, old_sid, *, callback=False):
         with old.lock:
             old.close()
             old.secret = b""
+    forget_push_session(old_sid)
     response = redirect("/e/" + g.external_slot + "/", 303) if callback else jsonify(external_profile(current))
     response.set_cookie(EXTERNAL_COOKIE, sid, secure=True, httponly=True, samesite="Lax", path="/",
                         max_age=remembered_sessions.LIFETIME if remember else None)
@@ -1317,6 +1358,7 @@ def external_logout():
         with g.session.lock:
             g.session.close()
             g.session.secret = b""
+    forget_push_session(g.sid)
     response = jsonify(ok=True)
     response.delete_cookie(EXTERNAL_COOKIE, secure=True, httponly=True, samesite="Lax", path="/")
     return response
@@ -1380,3 +1422,140 @@ def external_callback(provider):
         response = redirect("/e/" + g.external_slot + "/?error=oauth", 303)
     response.delete_cookie(OAUTH_COOKIE, secure=True, httponly=True, samesite="Lax", path="/")
     return response
+
+
+def forget_push_session(sid):
+    if not sid:
+        return
+    try:
+        PUSH.forget_session(sid)
+    except web_push.Unavailable:
+        # Revocation of the mail session is authoritative even if push storage
+        # is offline. The dispatcher removes the stale binding before delivery.
+        log.warning("Web Push session cleanup unavailable")
+
+
+@app.errorhandler(web_push.Unavailable)
+@app.errorhandler(web_push.Full)
+def push_unavailable(_error):
+    return jsonify(error="Mailnotifikationer er midlertidigt utilgængelige. Prøv igen senere."), 503
+
+
+@app.errorhandler(web_push.Invalid)
+def push_invalid(_error):
+    return jsonify(error="Denne notifikationsforbindelse er ugyldig. Aktivér notifikationer igen."), 422
+
+
+@app.get("/api/push")
+@app.get("/api/external/push")
+def push_key():
+    return jsonify(publicKey=PUSH.public_key())
+
+
+def push_mailbox(data):
+    path = request.headers.get("X-Veyro-Push-Mailbox", "")
+    external = g.get("external_slot")
+    valid = path == "/e/" + external + "/" if external else bool(re.fullmatch(r"/(?:u/[0-9a-f]{32}/)?", path))
+    if not valid or data.get("mailbox") != path:
+        raise MailError("Ugyldig postkasse.", 400)
+    return path
+
+
+@app.post("/api/push/status")
+@app.post("/api/external/push/status")
+def push_status():
+    data = payload()
+    mailbox = push_mailbox(data)
+    return jsonify(subscribed=PUSH.enabled(sid=g.sid, mailbox=mailbox, endpoint=data.get("endpoint")))
+
+
+@app.post("/api/push/subscribe")
+@app.post("/api/external/push/subscribe")
+def push_subscribe():
+    data = payload()
+    mailbox = push_mailbox(data)
+    current = g.session
+    throttle(("push-subscribe", g.sid), 30, 300)
+
+    def register(client):
+        validity, uid = mail_push_dispatch.baseline(client)
+        if g.get("external_slot"):
+            current.remember_push_registration()
+        # The idle timeout is evaluated against genuine foreground activity on
+        # every poll. The absolute expiry bounds storage even after a restart.
+        expires = current.remembered_until or int(time.time() + current.created + LIFETIME - time.monotonic())
+        PUSH.subscribe(sid=g.sid, mailbox=mailbox, email=current.email, subscription=data.get("subscription"),
+                       validity=validity, uid=uid, expires=expires)
+
+    operation(register)
+    return jsonify(subscribed=True)
+
+
+@app.post("/api/push/unsubscribe")
+@app.post("/api/external/push/unsubscribe")
+def push_unsubscribe():
+    data = payload()
+    mailbox = push_mailbox(data)
+    # Serialize with an in-flight delivery for this login.
+    with g.session.lock:
+        PUSH.unsubscribe(sid=g.sid, mailbox=mailbox, endpoint=data.get("endpoint"))
+    return jsonify(subscribed=False)
+
+
+def poll_push(row):
+    external = row["mailbox"].startswith("/e/")
+    sid = row["sid"]
+    registry = EXTERNAL_SESSIONS if external else SESSIONS
+    current = None
+    try:
+        current = (external_authenticated(sid, row["mailbox"].split("/")[2], background=True) if external
+                   else authenticated_session(sid, background=True))
+        if current.email != row["email"]:
+            PUSH.remove(row)
+            return
+
+        def still_active():
+            with TABLE:
+                return registry.get(sid) is current and bool(current.secret) and not current.expired(time.monotonic())
+
+        session_operation(current, sid, external, lambda c: mail_push_dispatch.check(c, row, PUSH, still_active),
+                          retry=False, background=True)
+    except MailError as exc:
+        if exc.status == 401:
+            PUSH.remove(row)
+        else:
+            PUSH.defer(row, 60)
+    except Exception as exc:
+        # IMAP exceptions can include a server response. Keep credentials,
+        # device endpoints, and mailbox metadata out of logs.
+        log.warning("Web Push mailbox check failed (%s)", type(exc).__name__)
+        PUSH.defer(row, 60)
+    finally:
+        if current and current.remembered_until and time.monotonic() - current.touched >= IDLE:
+            # A remembered account opened solely for this check must not fill
+            # the foreground session cache. Recheck after a concurrent login.
+            with current.lock:
+                with SESSION_STATE, TABLE:
+                    detached = registry.get(sid) is current and time.monotonic() - current.touched >= IDLE
+                    if detached:
+                        registry.pop(sid)
+                if detached:
+                    current.close()
+                    current.secret = b""
+
+
+def dispatch_push():
+    while True:
+        try:
+            rows = PUSH.due(limit=1)
+            if rows:
+                poll_push(rows[0])
+                continue
+        except Exception as exc:
+            log.warning("Web Push queue unavailable (%s)", type(exc).__name__)
+        time.sleep(5)
+
+
+# Claim one row at a time; a slow mail provider cannot consume request threads.
+for _ in range(2):
+    threading.Thread(target=dispatch_push, daemon=True).start()

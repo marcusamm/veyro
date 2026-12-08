@@ -6,3 +6,5 @@ PyMySQL==1.2.4
 nh3==0.3.8
 tinycss2==1.5.1
 Pillow==13.0.0
+http-ece==1.2.1
+py-vapid==1.9.6

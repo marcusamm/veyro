@@ -10,6 +10,14 @@ For iCloud, Yahoo og Fastmail bruges udbyderens appadgangskode. One.com bruger p
 
 De eksterne forbindelser går gennem Veyros mailserver. **Forbliv logget ind** gemmer login krypteret på serveren i op til 30 dage. Browseren får en sikker sessionscookie for den enkelte konto.
 
+## Notifikationer om ny mail
+
+Åbn den ønskede postkasse og vælg **Indstillinger → Slå baggrundsnotifikationer til**. Giv tilladelse, når browseren spørger. Tilvalget gælder den enkelte postkasse på denne enhed. Du kan slå det fra samme sted. En notifikation fortæller, at der er ny mail, og åbner postkassen, når du trykker på den. Afsender, emne og mailtekst bliver i postkassen.
+
+På iPhone med iOS 16.4 eller nyere skal du først vælge **Del → Føj til hjemmeskærm** i browseren. Åbn Veyro Mail fra ikonet, log ind, og slå baggrundsnotifikationer til der. I **Indstillinger → Notifikationer → Veyro Mail** på iPhone kan du vælge **Låst skærm**. Fokus og planlagt resume kan udsætte visningen. [Apples vejledning til Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+Mailserveren kontrollerer indbakken, mens tilmeldingen og dit login er gyldige. Vælg **Forbliv logget ind** for at få beskeder i op til 30 dage fra login. Ved udlogning ophører beskederne for den pågældende session.
+
 ## Udgiv webmailen
 
 1. Installér filerne fra `backend/` i den administratorbeskyttede mappe `/etc/veyro-webmail-api` på mailserveren. Kør `sh stage.sh` dér. API'et lytter på `127.0.0.1:18082`.
