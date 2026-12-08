@@ -90,7 +90,7 @@ jobs:
           docker run --rm --init --ipc=host --pull=never \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/repo,readonly" --workdir /repo \
             "$PLAYWRIGHT_IMAGE" node --test webmail/context-menu.browser.mjs webmail/rich-layout.browser.mjs \
-              webmail/compose-attachments.browser.mjs webmail/mail-notifications.browser.mjs webmail/browser-accounts.browser.mjs webmail/external-accounts.browser.mjs webmail/administration.browser.mjs webmail/ai-consent.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs
+              webmail/compose-attachments.browser.mjs webmail/mail-notifications.browser.mjs webmail/closed-inbox-push.browser.mjs webmail/browser-accounts.browser.mjs webmail/external-accounts.browser.mjs webmail/administration.browser.mjs webmail/ai-consent.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs
       - run: npm ci --prefix webmail/desktop --ignore-scripts --no-audit --no-fund
       - name: Kontrollér desktopkontoernes brugerflade
         timeout-minutes: 10

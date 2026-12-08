@@ -1,28 +1,33 @@
 'use strict';
 
-// This worker displays notifications only. Mail, credentials and attachments are never cached.
+// Existing foreground-only installations can keep old tabs open during this update.
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+
+function validMailbox(mailbox, tag) {
+  return typeof mailbox === 'string' && /^\/(?:[ue]\/[0-9a-f]{32}\/)?$/.test(mailbox) &&
+    typeof tag === 'string' && /^veyro-mail-notifications-[0-9a-f]{64}$/.test(tag);
+}
+
+// Web Push can wake this worker when all the app's windows are closed.
+self.addEventListener('push', event => {
+  let payload;
+  try { payload = event.data?.json(); } catch {}
+  const options = {body:'Åbn postkassen for at læse din mail.', icon:'/mail-icon-192.png'};
+  if (validMailbox(payload?.mailbox, payload?.tag)) {
+    options.tag = payload.tag;
+    options.data = {mailbox:payload.mailbox};
+  }
+  event.waitUntil(self.registration.showNotification('Ny mail i Veyro Mail', options));
+});
+
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const path = event.notification.data?.mailbox;
-  if (typeof path !== 'string' || !/^\/(?:[ue]\/[0-9a-f]{32}\/)?$/.test(path)) return;
-  event.waitUntil((async () => {
-    const target = new URL(path, self.location.origin);
-    // The default URL can have a different signed-in user by the time an alert is clicked.
-    const response = await fetch(new URL('api/session', target), {
-      credentials:'same-origin', cache:'no-store', redirect:'error', headers:{Accept:'application/json'},
-    });
-    if (!response.ok) return;
-    const {email} = await response.json();
-    if (typeof email !== 'string') return;
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path + '\n' + email.trim().toLowerCase())));
-    const tag = 'veyro-mail-notifications-' + Array.from(digest, n => n.toString(16).padStart(2, '0')).join('');
-    if (event.notification.tag !== tag) return;
-    const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
-    const mailbox = windows.find(client => {
-      const url = new URL(client.url);
-      return url.origin === target.origin && url.pathname === target.pathname;
-    });
-    if (mailbox) await mailbox.focus();
-    else await self.clients.openWindow(target.href);
-  })().catch(() => {}));
+  const mailbox = event.notification.data?.mailbox, tag = event.notification.tag;
+  if (!validMailbox(mailbox, tag)) return;
+  const target = new URL(mailbox, self.location.origin);
+  // Opening synchronously preserves iOS tap activation. The page checks the tag against
+  // its authenticated mailbox before rendering, even if the default account changed.
+  target.search = '?open=inbox';
+  target.hash = 'notification=' + tag;
+  event.waitUntil(self.clients.openWindow(target.href));
 });

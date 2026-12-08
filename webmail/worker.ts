@@ -20,6 +20,8 @@ export function messageFramePolicy(images = false, origin = webOrigin) {
   return `default-src 'none'; script-src ${origin}/message-frame.js; style-src 'unsafe-inline'; img-src data:${images ? ' https:' : ''}; font-src 'none'; connect-src 'none'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox`;
 }
 const readApi = /^\/api\/(?:session|folders|messages(?:\/[0-9]{1,10}\.[0-9]{1,10}(?:\/attachments\/[1-9][0-9]*(?:\.[1-9][0-9]*)*)?)?)$/;
+const pushConfig = '/api/push';
+const pushWrites = new Set(['/api/push/status', '/api/push/subscribe', '/api/push/unsubscribe']);
 const recoveryRequest = '/api/recovery/request';
 const adminReads = new Set(['/api/admin/organizations', '/api/admin/mailboxes', '/api/admin/dns']);
 const accountWrites = new Set(['/api/password', '/api/recovery/enroll/start', '/api/recovery/enroll/confirm',
@@ -252,10 +254,12 @@ async function oauthStartBody(req: Request) {
 async function proxy(req: Request, env: Env, url: URL, write: boolean, account: BrowserAccount) {
   if (!env.VEYRO_MAIL_ORIGIN_TOKEN) return apiError(req, 'Webmail er midlertidigt utilgængelig.', 503);
   const headers = originHeaders(req, env, account.external ? account.slot : undefined);
+  const pushRoute = url.pathname === pushConfig || pushWrites.has(url.pathname);
+  if (pushRoute) headers.set('X-Veyro-Push-Mailbox', account.prefix + '/');
   const start = account.external && url.pathname === oauthStart;
   if (account.external && req.headers.has('Origin') && req.headers.get('Origin') !== webOrigin) return apiError(req, 'Ugyldig oprindelse.', 403);
   const session = url.pathname !== recoveryRequest && url.pathname !== '/api/providers' ? account.cookie : null;
-  if ((url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/team/') || organizerReads.has(url.pathname) || cancelScheduled.test(url.pathname)) && !session) return apiError(req, 'Log ind igen.', 401);
+  if ((pushRoute || url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/team/') || organizerReads.has(url.pathname) || cancelScheduled.test(url.pathname)) && !session) return apiError(req, 'Log ind igen.', 401);
 
   if (write) {
     if (req.headers.get('Origin') !== webOrigin) return apiError(req, 'Ugyldig oprindelse.', 403);
@@ -280,7 +284,7 @@ async function proxy(req: Request, env: Env, url: URL, write: boolean, account: 
   }
 
   try {
-    let search = write || url.pathname.startsWith('/api/admin/') ? '' : url.search;
+    let search = write || pushRoute || url.pathname.startsWith('/api/admin/') ? '' : url.search;
     if (!write && (url.pathname === '/api/admin/mailboxes' || url.pathname === '/api/admin/dns')) {
       const domains = url.searchParams.getAll('domain');
       if (domains.length !== 1 || !domains[0] || domains[0].length > 253) return apiError(req, 'Vælg en organisation.', 400);
@@ -387,8 +391,8 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
   const account = browserAccount(scoped?.[2], browserSessions(req, external ? externalCookie : sessionCookie), external);
   const path = url.pathname;
   if (external) {
-    const reads = readApi.test(path) || path === '/api/providers';
-    const writes = externalWrites.has(path) || (messageWrite.test(path) && path.endsWith('/action'));
+    const reads = path === pushConfig || readApi.test(path) || path === '/api/providers';
+    const writes = pushWrites.has(path) || externalWrites.has(path) || (messageWrite.test(path) && path.endsWith('/action'));
     if (path !== '/' && !reads && !writes) return localResponse(req, 'Siden findes ikke.', 404);
     if (env.WEBMAIL_ENABLED !== '1') return apiError(req, 'Webmail er midlertidigt lukket.', 503);
     if (path === '/') return read ? asset(req, env, '/inbox.html', true) : methodNotAllowed(req, 'GET, HEAD');
@@ -398,8 +402,8 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
   }
   const assistant = await aiRoute(req, env, url, account);
   if (assistant) return assistant;
-  const isReadApi = readApi.test(path) || organizerReads.has(path) || adminReads.has(path) || teamRead.test(path);
-  const isWriteApi = writeApi.has(path) || organizerWrites.has(path) || cancelScheduled.test(path) || messageWrite.test(path) || teamWrite.test(path);
+  const isReadApi = path === pushConfig || readApi.test(path) || organizerReads.has(path) || adminReads.has(path) || teamRead.test(path);
+  const isWriteApi = pushWrites.has(path) || writeApi.has(path) || organizerWrites.has(path) || cancelScheduled.test(path) || messageWrite.test(path) || teamWrite.test(path);
   if (scoped && !browserPages.has(path) && !isReadApi && !isWriteApi) return localResponse(req, 'Siden findes ikke.', 404);
   if (env.WEBMAIL_ENABLED !== '1' && (path === '/' || path === '/team' || path === '/administration' || bookmarks.has(path) || path === '/SOGo/connect' || isReadApi || isWriteApi)) {
     if (isReadApi || isWriteApi) return apiError(req, 'Webmail er midlertidigt lukket.', 503);

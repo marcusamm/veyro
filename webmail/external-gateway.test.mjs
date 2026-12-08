@@ -55,6 +55,34 @@ describe('External mailbox gateway', () => {
     expect(backend).not.toHaveBeenCalled();
   });
 
+  it('binds push operations to the authenticated mailbox and requires CSRF on changes and status lookups', async () => {
+    const {request, backend} = setup();
+    for (const [prefix, cookie] of [
+      ['', company + '=default-company'],
+      ['/u/' + slot, company + '=secondary-company'],
+      [scope, external + '=' + session],
+    ]) {
+      const expected = upstream + (prefix === scope ? '/api/external/push' : '/api/push');
+      const path = prefix + '/api/push';
+      expect((await request(path)).status).toBe(401);
+      const spoof = {'X-Veyro-Push-Mailbox':'/u/' + second + '/'};
+      expect((await request(path + '?mailbox=other', {headers:{Cookie:cookies,...spoof}})).status).toBe(200);
+      expect(backend.mock.lastCall[0]).toBe(expected);
+      expect(backend.mock.lastCall[1].headers.get('X-Veyro-Push-Mailbox')).toBe(prefix + '/');
+      for (const action of ['subscribe','status','unsubscribe']) {
+        const route = path + '/' + action;
+        expect((await request(route, write({Cookie:''}))).status).toBe(401);
+        expect((await request(route, write({'X-CSRF-Token':''}))).status).toBe(403);
+        expect((await request(route, write({Origin:'https://example.invalid'}))).status).toBe(403);
+        expect((await request(route, write(spoof))).status).toBe(200);
+        const [url, init] = backend.mock.lastCall;
+        expect(url).toBe(expected + '/' + action);
+        expect(init.headers.get('Cookie')).toBe(cookie);
+        expect(init.headers.get('X-Veyro-Push-Mailbox')).toBe(prefix + '/');
+      }
+    }
+  });
+
   it('uses the external session only for mail, sends through the large-body origin path, and preserves account boundaries', async () => {
     const {request,backend,assets} = setup((url) => url.includes('/attachments/')
       ? new Response('file',{headers:{'Content-Disposition':'attachment; filename="fixture"'}}) : Response.json({ok:true}));

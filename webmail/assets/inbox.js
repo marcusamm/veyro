@@ -107,6 +107,7 @@
     inboxFolder: () => folders.find(item => item.role === 'inbox')?.id,
     readInbox: (id, signal) => api('messages?' + new URLSearchParams({folder:id}), {signal}),
     verifyMailbox: verifyCurrentMailbox,
+    api,
   });
   let catalog = {labels:[], hidden:[], pending:[]};
   let readerItem = null, senderFilter = '', availableLabels = [];
@@ -213,8 +214,20 @@
     if (external) refreshProviderAvailability();
     if (matchMedia('(min-width: 46.01rem)').matches && document.activeElement === document.body) byId(external ? 'provider' : 'email').focus({preventScroll: true});
   }
-  function loggedIn(data) {
+  async function loggedIn(data) {
     if (typeof data.email !== 'string' || !data.email.trim() || typeof data.csrfToken !== 'string' || !data.csrfToken || external !== (data.external === true)) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
+    const requestedTag = pendingLink.get('notification');
+    if (requestedTag !== null) {
+      if (!mailNotifications || await mailNotifications.tagFor(data.email) !== requestedTag) {
+        loggedOut('Denne notifikation tilhører en anden postkasse. Log ind med den tilhørende mailadresse.');
+        return;
+      }
+      pendingLink = new URLSearchParams();
+      const url = new URL(location.href);
+      url.hash = '';
+      url.searchParams.delete('open');
+      history.replaceState(null, '', url.href);
+    }
     session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: !external && data.canManageLabels === true,
       canSendAttachments: data.capabilities?.sendAttachments === true};
     void mailNotifications?.start(session);
@@ -237,7 +250,7 @@
     byId('connect-again').hidden = true;
     byId('connection-status').textContent = 'Henter din postkasse …';
     try {
-      loggedIn(await api('session'));
+      await loggedIn(await api('session'));
       sessionChanges?.postMessage('changed');
     }
     catch (error) {
@@ -257,7 +270,7 @@
     if (button.disabled) return;
     button.disabled = true; setError('login-error'); setError('login-status');
     try {
-      loggedIn(await api('login', {method: 'POST', body: {email: byId('email').value.trim(), password: byId('password').value, rememberMe: byId('remember-me').checked}}));
+      await loggedIn(await api('login', {method: 'POST', body: {email: byId('email').value.trim(), password: byId('password').value, rememberMe: byId('remember-me').checked}}));
       sessionChanges?.postMessage('changed');
     }
     catch (error) { setError('login-error', message(error)); }
@@ -370,7 +383,7 @@
         if (!approved || dest.username || dest.password) throw new ApiError('Udbyderens loginadresse kunne ikke bekræftes.', 502);
         location.assign(dest.href);
       } else {
-        loggedIn(await api('login', {method: 'POST', body}));
+        await loggedIn(await api('login', {method: 'POST', body}));
         sessionChanges?.postMessage('changed');
       }
     } catch (error) {

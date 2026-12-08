@@ -126,7 +126,7 @@
           <button id="sender-filter" class="filter-chip" type="button" hidden></button>
         </div>
         <aside id="notification-offer" class="notification-offer" hidden aria-label="Notifikationer">
-          <p>Vil du have besked om nye mails, mens postkassen er åben?</p>
+          <p id="notification-question">Vil du have besked om nye mails?</p>
           <button type="button" class="secondary" id="notification-enable">Slå til</button>
           <button type="button" class="inline-action" id="notification-dismiss">Nej tak</button>
         </aside>
@@ -157,6 +157,7 @@
       <h3>Notifikationer</h3>
       <p id="notification-status" role="status"></p>
       <button type="button" class="secondary" id="notification-toggle"></button>
+      <button type="button" class="inline-action" id="notification-disable" hidden>Slå notifikationer fra</button>
     </section>
     <form method="dialog"><button class="secondary">Luk</button></form>
   </dialog>

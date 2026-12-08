@@ -277,8 +277,8 @@ def _provider_json(host, path, *, form=None, authorization=None):
         conn.close()
 
 
-def provider_tokens(provider, grant):
-    reg = web_registration(provider)
+def provider_tokens(provider, grant, *, registration=None):
+    reg = registration or web_registration(provider)
     _, _, host, path, _ = WEB_PROVIDERS[provider]
     data = _provider_json(host, path, form={**grant, "client_id": reg["clientId"], "client_secret": reg["clientSecret"]})
     access = data.get("access_token")
