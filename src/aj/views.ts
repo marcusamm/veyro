@@ -1,10 +1,13 @@
 import { escapeHtml as esc } from '../lib/email';
 import { legacyAjOrigin } from './hosts';
 
-export const AJ_PHONE = '60 64 41 43';
-export const AJ_TELEPHONE = 'tel:+4560644143';
-export const AJ_ADDRESS = 'Sorøvej 5kl, Slagelse';
-export const AJ_DIRECTIONS = 'https://www.google.com/maps/dir/?api=1&destination=Sor%C3%B8vej%205kl%2C%20Slagelse';
+import {
+  AJ_ADDRESS, AJ_COMPANY_FORM, AJ_CURRENT_START, AJ_CVR, AJ_CVR_URL, AJ_DIRECTIONS,
+  AJ_EMAIL, AJ_FIRST_START, AJ_INDUSTRY, AJ_INDUSTRY_CODE, AJ_LEGAL_NAME, AJ_PHONE, AJ_STATUS, AJ_TELEPHONE,
+} from './business';
+
+export { AJ_ADDRESS, AJ_DIRECTIONS, AJ_PHONE, AJ_TELEPHONE } from './business';
+
 const openingHours = `<section class="opening-hours" aria-label="Åbningstider">
   <h3>Åbningstider</h3>
   <p>Mandag–fredag kl. 09.00–16.00</p>
@@ -82,14 +85,21 @@ export function shell(path: string, title: string, description: string, body: st
   <main id="main">${body}</main>
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div class="footer-name"><a href="/">AJ Auto</a></div>
-      <nav class="footer-links" aria-label="Links i bunden">
+      <div class="footer-company">
+        <a class="footer-name" href="/">AJ Auto</a>
+        <address>${AJ_ADDRESS}<br>
+          <a href="${AJ_TELEPHONE}">${AJ_PHONE}</a> · <a href="mailto:${AJ_EMAIL}">${AJ_EMAIL}</a></address>
+        <a href="${AJ_CVR_URL}">CVR ${AJ_CVR}</a>
+      </div>
+      <nav class="footer-links" aria-label="Kontakt og information">
         <a href="/kontakt">Kontakt</a>
         <a href="${instagram}" target="_blank" rel="noopener noreferrer">Instagram</a>
-        <a href="/kontakt#personoplysninger">Personoplysninger</a>
+        <a href="/privatlivspolitik">Privatlivspolitik</a>
+        <a href="/cookiepolitik">Cookiepolitik</a>
+        <a href="/bookingvilkaar">Bookingvilkår</a>
         <a href="/admin">Værkstedets login</a>
       </nav>
-      <p class="footer-meta">© ${new Date().getFullYear()} AJ Auto <small>Udviklet af <a href="https://veyro.dk/">Veyro</a></small></p>
+      <p class="footer-meta">© ${new Date().getFullYear()} ${AJ_LEGAL_NAME} <small>Udviklet af <a href="https://veyro.dk/">Veyro</a></small></p>
     </div>
   </footer>
 </body>
@@ -208,6 +218,19 @@ export function about(bookingReady: boolean, mechanics: string[] = []): string {
       <p><a class="text-link" href="${instagram}" target="_blank" rel="noopener noreferrer">@ajauto4200</a></p>
     </aside>
   </div>
+  <section class="business-details" aria-labelledby="business-heading">
+    <h2 id="business-heading">Virksomhedsoplysninger</h2>
+    <dl>
+      <div><dt>Registreret navn</dt><dd>${AJ_LEGAL_NAME}</dd></div>
+      <div><dt>CVR-nummer</dt><dd><a href="${AJ_CVR_URL}">${AJ_CVR}</a></dd></div>
+      <div><dt>Status</dt><dd>${AJ_STATUS}</dd></div>
+      <div><dt>Virksomhedsform</dt><dd>${AJ_COMPANY_FORM}</dd></div>
+      <div><dt>Hovedbranche</dt><dd>${AJ_INDUSTRY_CODE} – ${AJ_INDUSTRY}</dd></div>
+      <div><dt>Første registrering</dt><dd>${AJ_FIRST_START} som Jarada Auto</dd></div>
+      <div><dt>Registreret som ${AJ_LEGAL_NAME}</dt><dd>${AJ_CURRENT_START}</dd></div>
+      <div><dt>E-mail</dt><dd><a href="mailto:${AJ_EMAIL}">${AJ_EMAIL}</a></dd></div>
+    </dl>
+  </section>
 </section>`;
 }
 
@@ -218,10 +241,12 @@ export function contact(_bookingReady: boolean): string {
   <div class="contact-details">
     <div class="contact-detail">
       <a class="contact-phone" href="${AJ_TELEPHONE}"><strong>${AJ_PHONE}</strong><span>Ring</span></a>
+      <a class="text-link" href="mailto:${AJ_EMAIL}">${AJ_EMAIL}</a>
     </div>
     <div class="contact-detail contact-address">
       <address>${AJ_ADDRESS}</address>
       ${directions()}
+      <a href="${AJ_CVR_URL}">${AJ_LEGAL_NAME} · CVR ${AJ_CVR}</a>
     </div>
   </div>
   ${openingHours}
@@ -237,7 +262,7 @@ export function contact(_bookingReady: boolean): string {
         <label>E-mail<input type="email" name="email" autocomplete="email" required maxlength="254"></label>
         <label>Besked<textarea name="message" rows="5" required minlength="10" maxlength="2000"></textarea></label>
         <label class="honey" aria-hidden="true">Hjemmeside<input name="website" tabindex="-1" autocomplete="off"></label>
-        <p class="fineprint">Vi bruger oplysningerne til at svare dig. Undlad at skrive følsomme oplysninger. <a href="#personoplysninger">Om dine oplysninger</a>.</p>
+        <p class="fineprint">Vi bruger oplysningerne til at svare dig. Undlad at skrive følsomme oplysninger. <a href="/privatlivspolitik">Læs vores privatlivspolitik</a>.</p>
         <div id="contact-status" class="form-status" role="status" aria-live="polite"></div>
         <button class="button" type="submit">Send besked</button>
       </form>
@@ -246,9 +271,7 @@ export function contact(_bookingReady: boolean): string {
 </section>
 <section class="container privacy-section" id="personoplysninger" aria-labelledby="privacy-title">
   <h2 id="privacy-title">Dine oplysninger</h2>
-  <p>AJ Auto bruger navn, e-mail, telefon og de oplysninger, du selv giver, til at svare dig og administrere din aftale. Oplysningerne vises kun for medarbejdere med adgang. Del ikke personlige booking- og kalenderlinks med andre.</p>
-  <p>Veyro driver hjemmesiden og bookingsystemet med Cloudflare til hosting og lagring og Resend til e-mail. Hjemmesiden bruger kun nødvendige teknologier til formularer og login, ingen statistik- eller reklamecookies.</p>
-  <p>Vil du have indsigt i, rettet eller slettet dine oplysninger? Ring til AJ Auto på <a href="${AJ_TELEPHONE}">${AJ_PHONE}</a>.</p>
+  <p>Læs om brugen af dine oplysninger, og hvordan du beder om indsigt, rettelse eller sletning, i vores <a href="/privatlivspolitik">privatlivspolitik</a>. Du kan også skrive til <a href="mailto:${AJ_EMAIL}">${AJ_EMAIL}</a>.</p>
 </section>`;
 }
 

@@ -4,6 +4,7 @@ import { isAjRequest } from '../src/aj/app';
 import { ajOrigin, manageLink } from '../src/aj/store';
 
 const domains = ['aj-auto-slagelse.dk', 'ajauto-slagelse.dk'];
+const policyPaths = ['/privatlivspolitik', '/cookiepolitik', '/bookingvilkaar'];
 const legacy = 'https://aj.veyro.dk';
 const bookingOrigins = [...domains.map(domain => 'https://' + domain), legacy];
 
@@ -34,7 +35,7 @@ describe('AJ Auto workshop domains', () => {
     expect(await robots.text()).toContain(`Sitemap: ${origin}/sitemap.xml`);
     const sitemap = await request(origin, '/sitemap.xml');
     const locations = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-    expect(locations).toContain(origin + '/booking');
+    expect(locations).toEqual(expect.arrayContaining(['/booking', ...policyPaths].map(path => origin + path)));
     expect(locations.every(address => new URL(address).origin === origin)).toBe(true);
 
     for (const path of ['/admin', '/booking/aftale']) {
@@ -52,6 +53,34 @@ describe('AJ Auto workshop domains', () => {
         const response = await request(origin, path, { method, headers: { 'X-Forwarded-Host': 'elsewhere.example.test' } });
         expect(response.status, method).toBe(308);
         expect(response.headers.get('location'), method).toBe('https://' + domain + path);
+      }
+    }
+  });
+
+  it('serves the policies from every public footer before JavaScript or cookies are available', async () => {
+    const origin = 'https://ajauto-slagelse.dk';
+    for (const path of ['/', '/kontakt', '/om-os', '/booking', ...policyPaths]) {
+      const response = await request(origin, path);
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get('set-cookie'), path).toBeNull();
+      const html = await response.text();
+      const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/i)?.[1];
+      expect(footer, path).toBeTruthy();
+      for (const policy of policyPaths) expect(footer, path).toContain('href="' + policy + '"');
+      if (policyPaths.includes(path)) expect(html).toContain(`<link rel="canonical" href="${origin}${path}">`);
+      if (path === '/kontakt' || path === '/om-os') {
+        expect(html).toContain('46100964');
+        expect(html).toContain('mailto:ajauto4200@gmail.com');
+        expect(html).toContain('Sorøvej 5, kl., 4200 Slagelse');
+      }
+      if (path === '/kontakt') {
+        const form = html.match(/<form\b[^>]*id="contact-form"[^>]*>([\s\S]*?)<\/form>/)?.[1];
+        expect(form).toContain('href="/privatlivspolitik"');
+      }
+      if (path === '/om-os') {
+        for (const value of ['Enkeltmandsvirksomhed', '953190', '15. december 2025', '11. februar 2026']) {
+          expect(html).toContain(value);
+        }
       }
     }
   });

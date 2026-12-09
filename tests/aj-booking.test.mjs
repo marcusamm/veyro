@@ -68,7 +68,8 @@ const dayAfter = (days) => {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 };
-const publicRoutes = ['/', '/biler-til-salg', '/ydelser', '/om-os', '/kontakt', '/booking', '/booking/aftale'];
+const policies = ['/privatlivspolitik', '/cookiepolitik', '/bookingvilkaar'];
+const publicRoutes = ['/', '/biler-til-salg', '/ydelser', '/om-os', '/kontakt', '/booking', '/booking/aftale', ...policies];
 const linksFromHtml = html => [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map(match => ({
   href: (match[1].match(/\bhref=["']([^"']+)["']/i)?.[1] ?? '').replace(/&amp;/g, '&'),
   text: match[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
@@ -179,7 +180,7 @@ describe('AJ Auto configuration and access', () => {
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(844);
       expect(await call.getAttribute('href')).toBe('tel:+4560644143');
-      const address = page.getByRole('main').getByText(/AJ Auto.*Sorøvej 5kl, Slagelse/).first();
+      const address = page.getByRole('main').getByText(/AJ Auto.*Sorøvej 5, kl\., 4200 Slagelse/).first();
       const addressBox = await address.boundingBox();
       expect(addressBox, 'Workshop name and address are visible on the first screen').toBeTruthy();
       expect(addressBox.y + addressBox.height).toBeLessThanOrEqual(844);
@@ -270,7 +271,7 @@ describe('AJ Auto workshop setup', () => {
       if (pathname !== '/booking') expect(links.some(link => link.href === '/booking' && link.text === 'Book tid'), pathname).toBe(true);
       expect(links.some(link => link.text === 'Ring og aftal en tid'), pathname).toBe(false);
       for (const link of links.filter(link => link.href.includes('google.com/maps/dir/'))) {
-        expect(new URL(link.href).searchParams.get('destination'), pathname).toContain('Sorøvej 5kl');
+        expect(new URL(link.href).searchParams.get('destination'), pathname).toContain('Sorøvej 5, kl., 4200 Slagelse');
       }
       expect(response.html, pathname).not.toMatch(/aj-hero\.jpg|aj-oil\.jpg|wheel-art|299\s*kr/);
     }
@@ -514,6 +515,7 @@ describe('AJ Auto individual access and calendar', () => {
     const feed = await mechanic.get(firstPath);
     expect(feed.status, feed.html).toBe(200);
     expect(feed.html).toContain('BEGIN:VCALENDAR');
+    expect(feed.html).toContain(String.raw`LOCATION:Sorøvej 5\, kl.\, 4200 Slagelse`);
     const appointments = (await adminData()).bookings;
     const own = appointments.find(item => item.email === 'other-calendar@example.test');
     const someoneElses = appointments.find(item => item.email === 'move-first@example.test');
@@ -747,6 +749,7 @@ describe('AJ Auto browser journeys', () => {
         await screenshot('available-times');
         await page.locator('[data-slot]').first().click();
         await page.locator('#next-details').click();
+        expect(await page.locator('#details-form a[href="/privatlivspolitik"]').isVisible()).toBe(true);
         const nameField = page.locator('#details-form [name=name]');
         const emailField = page.locator('#details-form [name=email]');
         const phoneField = page.locator('#details-form [name=phone]');
@@ -768,6 +771,7 @@ describe('AJ Auto browser journeys', () => {
         await page.locator('#details-form [name=note]').fill('Kun lokale browser-testdata.');
         await page.getByRole('button', { name: /Gennemse/ }).click();
         await page.locator('#confirm-booking').waitFor();
+        expect(await page.locator('#booking-root a[href="/bookingvilkaar"]').isVisible()).toBe(true);
         expect(await page.locator('.booking-summary').innerText()).toContain('Forventet varighed');
         expect(await page.locator('#booking-root').innerText()).toContain('Bilen kan blive færdig senere');
         expect(await page.locator('.booking-summary').innerText()).toContain(email);
@@ -834,7 +838,7 @@ describe('AJ Auto browser journeys', () => {
         expect(contactResponse.status(), await contactResponse.text()).toBe(201);
         await page.locator('#contact-status').filter({ hasText: /tak|sendt|modtaget/i }).waitFor();
         await screenshot('contact-sent');
-        for (const [pathname, suffix] of [['/ydelser', 'services'], ['/om-os', 'about']]) {
+        for (const [pathname, suffix] of [['/ydelser', 'services'], ['/om-os', 'about'], ...policies.map(path => [path, path.slice(1)])]) {
           const response = await page.goto(stack.base + pathname);
           expect(response.status()).toBe(200);
           await screenshot(suffix);

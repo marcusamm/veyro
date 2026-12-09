@@ -133,6 +133,9 @@ button:disabled { cursor: default; opacity: .55; }
 .site-footer { border-top: 1px solid var(--line); padding-block: clamp(28px, 3vw, 40px) 24px; font-size: .91rem; }
 .footer-inner { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 28px 32px; }
 .footer-name { font-weight: 700; }
+.footer-company { display: grid; justify-items: start; gap: 6px; min-width: 0; }
+.footer-company address { color: var(--muted); line-height: 1.65; }
+.footer-company a { overflow-wrap: anywhere; }
 .footer-links { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 14px 28px; }
 .footer-meta {
   grid-column: 1 / -1;
@@ -188,6 +191,18 @@ button:disabled { cursor: default; opacity: .55; }
 .about-address h2 { font-size: 1.15rem; margin-bottom: 10px; }
 .about-address a, .about-contact { margin-top: 16px; }
 .about-copy > .lead:first-child { margin-top: 0; }
+.business-details {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px 7%;
+  margin-top: clamp(40px, 6vw, 84px); border-top: 1px solid var(--line); padding-top: clamp(26px, 4vw, 52px);
+}
+.business-details h2 { font-size: clamp(1.7rem, 3.2vw, 3.15rem); overflow-wrap: break-word; }
+.business-details dl > div {
+  display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 4px 16px;
+  padding-block: 10px; border-bottom: 1px solid var(--line);
+}
+.business-details dl > div:first-child { padding-top: 0; }
+.business-details dt { color: var(--muted); }
+.business-details dd { overflow-wrap: anywhere; }
 .contact-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; padding-block: clamp(28px, 4vw, 64px); }
 .contact-detail { display: grid; gap: 10px; justify-items: start; align-content: start; }
 .contact-phone { font-size: clamp(2rem, 4vw, 4rem); font-weight: 650; letter-spacing: -.045em; line-height: 1.1; }
@@ -199,6 +214,18 @@ button:disabled { cursor: default; opacity: .55; }
 .privacy-section { margin-block: 0 clamp(44px, 4vw, 72px); max-width: 74ch; }
 .privacy-section h2 { margin-bottom: 16px; font-size: 1.55rem; }
 .privacy-section p + p { margin-top: 12px; }
+.legal-page {
+  max-width: 72ch; padding-block: clamp(38px, 6vw, 90px) clamp(56px, 7vw, 100px);
+  overflow-wrap: break-word;
+}
+.legal-page .page-heading { padding-top: 0; }
+.legal-page h1 { font-size: clamp(2.45rem, 5vw, 4.65rem); }
+.legal-page h2 { font-size: clamp(1.4rem, 2.4vw, 2.1rem); line-height: 1.15; }
+.legal-page h3 { font-size: 1.2rem; line-height: 1.25; }
+.legal-page section { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1.45rem; }
+.legal-page :is(p, ul, ol, dl, address, h3) { margin-top: .85rem; }
+.legal-page :is(ul, ol) { padding-inline-start: 1.35rem; }
+.legal-page li + li { margin-top: .4rem; }
 .booking-page, .manage-container, .message-page { padding-block: clamp(40px, 5vw, 76px) clamp(60px, 9vw, 120px); }
 .booking-heading, .manage-heading { padding-top: 0; margin-bottom: clamp(24px, 4vw, 52px); }
 .booking-layout, .manage-container { max-width: 54rem; }
@@ -262,7 +289,7 @@ form :is(input, select, textarea)[aria-invalid="true"] { border-color: #92445c; 
   .hero-inner { padding-block: 49px; }
   .home-hero h1 { font-size: clamp(3.25rem, 12.8vw, 5.5rem); }
   .hero-location { margin-bottom: 21px; }
-  .service-row, .service-detail, .about-layout, .contact-layout, .contact-details { grid-template-columns: 1fr; }
+  .service-row, .service-detail, .about-layout, .business-details, .contact-layout, .contact-details { grid-template-columns: 1fr; }
   .service-row { gap: 12px; }
   .service-detail, .about-layout, .contact-layout { gap: 22px; }
   .about-address { border-left: 0; border-top: 1px solid var(--line); padding: 24px 0 0; }
@@ -279,6 +306,7 @@ form :is(input, select, textarea)[aria-invalid="true"] { border-color: #92445c; 
   #navigation { display: flex; flex-direction: row; flex-wrap: wrap; position: static; order: 3; width: 100%; gap: 8px 18px; padding: 0; border: 0; }
 }
 @media (max-width: 510px) {
+  .business-details dl > div { grid-template-columns: 1fr; }
   .form-grid { grid-template-columns: 1fr; }
   .booking-steps li { font-size: .77rem; }
   .booking-steps span { display: block; }

@@ -4,6 +4,9 @@ import { getSettings, getStaff, readiness } from './store';
 import api from './api';
 import { adminPage, adminCss, adminJs } from './admin-view';
 import { js } from './client';
+import { cookiePolicy, privacyPolicy } from './privacy';
+import { bookingTerms } from './booking-terms';
+import { AJ_ADDRESS, AJ_PHONE } from './business';
 import { formValidation } from './form-validation';
 import { css } from './styles';
 import { shell, home, services, about, booking, contact, manage } from './views';
@@ -24,7 +27,7 @@ app.use('*', async (c, next) => {
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
-  c.header('Cache-Control', 'no-store');
+  c.header('Cache-Control', c.res.headers.get('Content-Type')?.startsWith('text/html') ? 'no-store, no-transform' : 'no-store');
   const url = new URL(c.req.url);
   if (url.protocol === 'https:') c.header('Strict-Transport-Security', isWorkshopApex(url.hostname) ? 'max-age=31536000' : 'max-age=31536000; includeSubDomains');
   if (c.req.path.startsWith('/api') || c.req.path.startsWith('/admin') || c.req.path.startsWith('/booking/aftale') || !publicAjOrigin(url.hostname)) c.header('X-Robots-Tag', 'noindex, nofollow');
@@ -86,13 +89,28 @@ const pages: Record<string, Page> = {
   },
   '/kontakt': {
     title: 'Kontakt og rutevejledning | AJ Auto',
-    description: 'Ring på 60 64 41 43, find vej til Sorøvej 5kl i Slagelse, eller skriv til AJ Auto.',
+    description: `Ring på ${AJ_PHONE}, find vej til ${AJ_ADDRESS}, eller skriv til AJ Auto.`,
     content: contact,
   },
   '/booking': {
     title: 'Aftal tid til din bil | AJ Auto',
-    description: 'Aftal et besøg hos AJ Auto på Sorøvej 5kl i Slagelse.',
+    description: `Aftal et besøg hos AJ Auto på ${AJ_ADDRESS}.`,
     content: booking,
+  },
+  '/privatlivspolitik': {
+    title: 'Privatlivspolitik | AJ Auto',
+    description: 'Se, hvordan AJ Auto behandler oplysninger om dig, når du besøger siden, skriver eller booker en tid, og hvordan du bruger dine rettigheder.',
+    content: privacyPolicy,
+  },
+  '/cookiepolitik': {
+    title: 'Cookiepolitik | AJ Auto',
+    description: 'Læs om den nødvendige logincookie og de tekniske fejlrapporter på AJ Autos hjemmeside.',
+    content: cookiePolicy,
+  },
+  '/bookingvilkaar': {
+    title: 'Bookingvilkår og klager | AJ Auto',
+    description: 'Se, hvad du aftaler ved onlinebooking, hvordan du flytter eller aflyser en tid, og hvor du kan klage.',
+    content: bookingTerms,
   },
   '/booking/aftale': {
     title: 'Din aftale | AJ Auto',
@@ -113,7 +131,7 @@ app.get('/om-os', async c => {
   const staff = await getStaff(c.env.DB).catch(() => []);
   return render(c, {
     title: 'Om værkstedet på Sorøvej | AJ Auto',
-    description: 'Mød mekanikerne hos AJ Auto på Sorøvej 5kl i Slagelse.',
+    description: `Mød mekanikerne hos AJ Auto på ${AJ_ADDRESS}.`,
     content: ready => about(ready, staff.filter(member => member.active).map(member => member.name)),
   });
 });
@@ -152,7 +170,7 @@ app.get('/robots.txt', c => {
 });
 app.get('/sitemap.xml', c => {
   const origin = publicAjOrigin(new URL(c.req.url).hostname) ?? legacyAjOrigin;
-  const entries = ['/', '/ydelser', carListPath, '/om-os', '/booking', '/kontakt'].map(path => `<url><loc>${origin}${path}</loc></url>`).join('');
+  const entries = ['/', '/ydelser', carListPath, '/om-os', '/booking', '/kontakt', '/privatlivspolitik', '/cookiepolitik', '/bookingvilkaar'].map(path => `<url><loc>${origin}${path}</loc></url>`).join('');
   return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`, 200, { 'Content-Type': 'application/xml' });
 });
 app.notFound(c => render(c, {

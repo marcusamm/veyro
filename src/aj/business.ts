@@ -1,0 +1,14 @@
+export const AJ_LEGAL_NAME = 'Aj auto';
+export const AJ_CVR = '46100964';
+export const AJ_STATUS = 'Aktiv';
+export const AJ_COMPANY_FORM = 'Enkeltmandsvirksomhed';
+export const AJ_INDUSTRY_CODE = '953190';
+export const AJ_INDUSTRY = 'Reparation og vedligeholdelse af motorkøretøjer i.a.n.';
+export const AJ_CURRENT_START = '11. februar 2026';
+export const AJ_FIRST_START = '15. december 2025';
+export const AJ_ADDRESS = 'Sorøvej 5, kl., 4200 Slagelse';
+export const AJ_PHONE = '60 64 41 43';
+export const AJ_TELEPHONE = 'tel:+4560644143';
+export const AJ_EMAIL = 'ajauto4200@gmail.com';
+export const AJ_CVR_URL = 'https://datacvr.virk.dk/enhed/virksomhed/' + AJ_CVR;
+export const AJ_DIRECTIONS = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(AJ_ADDRESS);

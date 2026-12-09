@@ -27,7 +27,15 @@ I `/admin` skal ejer/Veyro indtaste:
 
 Kontaktformularen gemmer beskeder allerede før mailbox-konfiguration. Den siger udtrykkeligt, når e-mail endnu ikke er tilkoblet, og henviser til telefon. De gemte beskeder findes i admin. Udskudte notifikationer kan sendes efter opsætning; de fremstilles aldrig som afsendte, før mailudbyderen har accepteret dem.
 
-Oplysninger anvendt: AJ Auto, Slagelse, Sorøvej 5kl, telefon 60 64 41 43, Instagram @ajauto4200, “Køb, Salg & Bytte”, olieskift inklusive motorolie/oliefilter. Kundegrundlag: https://www.instagram.com/p/Dfhmg0DoErU/ og brugerens brief. Pakkeomfang: https://veyro.dk/pages/booking og https://veyro.dk/pages/hjemmeside. Ingen andre priser, åbningstider, medarbejdere, anmeldelser eller certificeringer er konstrueret.
+## Virksomhed, booking og privatliv
+
+Den registrerede virksomhed er Aj auto, CVR 46100964, Sorøvej 5, kl., 4200 Slagelse. Den offentlige kontakt er 60 64 41 43 og ajauto4200@gmail.com. Virksomheden blev oprindeligt registreret den 15. december 2025 under navnet Jarada Auto. Den nuværende registrering som Aj auto er fra 11. februar 2026. De fælles oplysninger ligger i `src/aj/business.ts`. [CVR på Virk](https://datacvr.virk.dk/enhed/virksomhed/46100964) · [registreringshistorik](https://virmo.dk/firma/46100964-aj-auto).
+
+På hjemmesiden findes `/privatlivspolitik`, `/cookiepolitik` og `/bookingvilkaar`. De beskriver tidsreservation, personlig aftale om arbejde og pris samt bilannoncer med henvendelse til værkstedet. Hvis siden fremover skal indgå betalte forbrugeraftaler online, skal bestilling, prisoplysninger, aftalebekræftelse og håndtering af fortrydelse tilpasses, inden funktionen åbner.
+
+AJ Auto skal i praksis håndtere indsigts- og sletteanmodninger på kontaktadressen. Gennemgå beskeder og aftaler i bookingadministrationen, mailboksen og eventuelle kalenderkopier. Dokumentér, hvornår nødvendige oplysninger skal slettes, hvem der gør det, og hvornår en reklamation eller lovpligtig opbevaring begrunder en undtagelse. Værkstedets adgang og databehandleraftalen med Veyro samt vilkårene for den anvendte mail- og kalenderløsning skal være på plads hos virksomheden. Offentliggørelse af en mailadresse konfigurerer ikke en ny modtager i bookingadministrationen.
+
+Hvis en forbrugerklage afvises helt eller delvist, skal værkstedet desuden give kunden relevant klagevejledning på et varigt medium, fx i svaret pr. e-mail. Opdatér oplysningerne om cookies, og indhent eventuelt nødvendigt samtykke, før nye indlejrede kort, sporingsværktøjer eller reklamer tages i brug.
 
 ## Drift og adgang
 
