@@ -5,7 +5,7 @@ export interface EmailMessage {
   to: string;
   subject: string;
   text: string;
-  html: string;
+  html?: string;
   replyTo?: string;
   attachments?: EmailAttachment[];
 }
@@ -16,21 +16,31 @@ export interface EmailAttachment {
   content: string;
 }
 
+export class EmailProviderError extends Error {
+  constructor(public readonly status: number) {
+    super('E-mail kunne ikke sendes');
+  }
+}
+
+type ConfirmedSend = { from: string; idempotencyKey: string };
+
 /**
  * Sender e-mail via Resends HTTP API. Returnerer false hvis der ikke er
  * nogen RESEND_API_KEY (udvikling) – så må kalderen selv håndtere det.
  */
-export async function sendEmail(env: Env, msg: EmailMessage): Promise<boolean> {
+export async function sendEmail(env: Env, msg: EmailMessage, delivery?: ConfirmedSend): Promise<boolean> {
   if (!env.RESEND_API_KEY) return false;
   const base = (env.RESEND_API_BASE || 'https://api.resend.com').replace(/\/+$/, '');
   const res = await fetch(`${base}/emails`, {
     method: 'POST',
+    ...(delivery ? { redirect: 'manual' as const, signal: AbortSignal.timeout(12000) } : {}),
     headers: {
       Authorization: `Bearer ${env.RESEND_API_KEY}`,
       'Content-Type': 'application/json',
+      ...(delivery ? { 'Idempotency-Key': delivery.idempotencyKey } : {}),
     },
     body: JSON.stringify({
-      from: env.EMAIL_FROM || 'Veyro <kontakt@veyro.dk>',
+      from: delivery?.from || env.EMAIL_FROM || 'Veyro <kontakt@veyro.dk>',
       to: [msg.to],
       subject: msg.subject,
       text: msg.text,
@@ -42,7 +52,11 @@ export async function sendEmail(env: Env, msg: EmailMessage): Promise<boolean> {
   if (!res.ok) {
     // Log kun status – ikke modtager eller indhold
     console.error(`Resend-fejl: HTTP ${res.status}`);
-    throw new Error('E-mail kunne ikke sendes');
+    throw new EmailProviderError(res.status);
+  }
+  if (delivery) {
+    const result = await res.json<{ id?: unknown }>();
+    if (typeof result?.id !== 'string' || !result.id) throw new Error('Mailudbyderens kvittering mangler');
   }
   return true;
 }
