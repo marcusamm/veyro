@@ -56,6 +56,7 @@ OAUTH_COOKIE = "__Host-veyro_oauth"
 EXTERNAL_SESSIONS = {}
 EXTERNAL_STORE = remembered_sessions.Store("/var/lib/veyro-webmail/external-sessions.sqlite3", secret_limit=36000)
 OAUTH_ATTEMPTS = {}
+DEVICE_CHALLENGES = {}
 LIMITS = {}
 DELIVERIES = {}
 TABLE = threading.Lock()
@@ -73,6 +74,7 @@ class Session:
         self.secret = KEY.encrypt(password.encode())
         self.csrf = csrf or secrets.token_urlsafe(32)
         self.remembered_until = remembered_until
+        self.device_id = None
         self.created = self.touched = self.connected = time.monotonic()
         self.client = client
         self.lock = threading.Lock()
@@ -121,6 +123,8 @@ def purge():
         # still leave RAM. Their fixed durable expiry is never extended here.
         for proof in [key for key, value in OAUTH_ATTEMPTS.items() if value["until"] <= now]:
             del OAUTH_ATTEMPTS[proof]
+        for proof in [key for key, value in DEVICE_CHALLENGES.items() if value[1] <= now]:
+            del DEVICE_CHALLENGES[proof]
         old = [(registry, k, s) for registry in (SESSIONS, EXTERNAL_SESSIONS) for k, s in registry.items()
                if now-s.touched >= IDLE or s.expired(now)]
         for registry, k, s in old:
@@ -265,7 +269,8 @@ def authenticated_session(sid):
                     current = SESSIONS.get(sid)
                 stored = REMEMBERED.get(sid) if current is None or current.remembered_until is not None else None
                 now = time.monotonic()
-                if current and (current.expired(now) or (current.remembered_until is not None and stored is None)):
+                if current and (current.expired(now) or (current.remembered_until is not None and stored is None)
+                                or (current.device_id and not REMEMBERED.get_device(current.device_id))):
                     with TABLE:
                         retired = SESSIONS.pop(sid, None)
                     current = None
@@ -530,11 +535,21 @@ def confirm_recovery_enrollment():
 
 @app.post("/api/login")
 def login():
-    throttle(("ip", g.ip), 12, 300)
     data = payload()
+    if "deviceId" in data:
+        return device_login(data)
+    throttle(("ip", g.ip), 12, 300)
     remember = data.get("rememberMe", False)
     if type(remember) is not bool:
         raise MailError("Vælg, om du vil forblive logget ind.", 422)
+    device_key = data.get("devicePublicKey")
+    if "devicePublicKey" in data:
+        try:
+            remembered_sessions.public_key(device_key)
+            if remember:
+                raise ValueError()
+        except ValueError:
+            raise MailError("Appens loginnøgle er ugyldig.", 422) from None
     address, password = data.get("email"), data.get("password")
     if not isinstance(address, str) or not isinstance(password, str):
         raise MailError("Mailadresse eller adgangskode er forkert.", 401)
@@ -549,16 +564,53 @@ def login():
     throttle(("mailbox", hash(address) % 1024), 15, 300)
     # Serialize primary credential changes with admission of IMAP-backed sessions.
     with account_lock(address):
-        return start_session(address, password, remember=remember)
+        return start_session(address, password, remember=remember, device_key=device_key)
 
 
-def start_session(address, password, *, remember=False):
+def device_login(data):
+    identifier = data["deviceId"]
+    if not isinstance(identifier, str) or not remembered_sessions.DEVICE_ID.fullmatch(identifier):
+        raise MailError("Log ind igen.", 401)
+    throttle(("device-ip", g.ip), 120, 300)
+    if set(data) == {"deviceId"}:
+        nonce = secrets.token_urlsafe(32)
+        with TABLE:
+            if len(DEVICE_CHALLENGES) >= 4096:
+                raise MailError("Prøv igen om lidt.", 429)
+            DEVICE_CHALLENGES[nonce] = (identifier, time.monotonic() + 60)
+        return jsonify(challenge=nonce)
+    challenge = data.get("challenge")
+    if set(data) != {"deviceId", "challenge", "signature"} or not isinstance(challenge, str) or len(challenge) != 43:
+        raise MailError("Log ind igen.", 401)
+    with TABLE:
+        attempt = DEVICE_CHALLENGES.pop(challenge, None)
+    if attempt is None or attempt[0] != identifier or attempt[1] <= time.monotonic():
+        raise MailError("Appens loginforsøg er udløbet. Prøv igen.", 409)
+    record = REMEMBERED.get_device(identifier)
+    if not record or not remembered_sessions.signed_by_device(record["public"], challenge, data["signature"]):
+        raise MailError("Log ind igen.", 401)
+    address = record["email"]
+    with account_lock(address):
+        # Revocation can happen between the signature check and acquiring the
+        # mailbox lock. Never re-enrol during renewal, even on a valid proof.
+        record = REMEMBERED.get_device(identifier)
+        if not record or record["generation"] != credential_version(address):
+            REMEMBERED.delete_device(identifier)
+            raise MailError("Adgangen er ændret. Log ind igen.", 401)
+        return start_session(address, record["password"], device_id=identifier, expected_generation=record["generation"])
+
+
+def start_session(address, password, *, remember=False, device_key=None, device_id=None, expected_generation=None):
     generation = credential_version(address)
+    if device_id and generation != expected_generation:
+        REMEMBERED.delete_device(device_id)
+        raise MailError("Adgangen er ændret. Log ind igen.", 401)
     # Dovecot performs the same credential check for every valid mailbox name.
     # IMAP acceptance alone does not grant webmail or allow skipping native MFA.
     try:
         client = mailstore.connect(address, password)
     except LoginError:
+        REMEMBERED.delete_device(device_id)
         raise MailError("Mailadresse eller adgangskode er forkert.", 401) from None
     try:
         if not generation:
@@ -569,6 +621,7 @@ def start_session(address, password, *, remember=False):
         client.shutdown()
         raise
     current = Session(address, password, client, generation)
+    current.device_id = device_id
     sid = secrets.token_urlsafe(36)
     purge()
     old_sid = request.cookies.get(COOKIE, "")
@@ -583,6 +636,12 @@ def start_session(address, password, *, remember=False):
             else:
                 REMEMBERED.delete(old_sid)
             with TABLE:
+                replaced = SESSIONS.get(old_sid)
+            if replaced and replaced.device_id and not device_id:
+                REMEMBERED.delete_device(replaced.device_id)
+            if device_key is not None:
+                current.device_id = REMEMBERED.put_device(address, password, generation, device_key)
+            with TABLE:
                 old = SESSIONS.pop(old_sid, None)
                 SESSIONS[sid] = current
     except Exception:
@@ -593,7 +652,10 @@ def start_session(address, password, *, remember=False):
         with old.lock:
             old.close()
             old.secret = b""
-    response = jsonify(public_session(current))
+    result = public_session(current)
+    if device_key is not None:
+        result["deviceId"] = current.device_id
+    response = jsonify(result)
     response.set_cookie(COOKIE, sid, secure=True, httponly=True, samesite="Lax", path="/",
                         max_age=remembered_sessions.LIFETIME if remember else None)
     return response
@@ -866,6 +928,7 @@ def logout():
         with account_lock(g.session.email), SESSION_STATE:
             try:
                 REMEMBERED.delete(g.sid)
+                REMEMBERED.delete_device(g.session.device_id)
             finally:
                 with TABLE:
                     SESSIONS.pop(g.sid, None)
@@ -896,6 +959,7 @@ def operation(fn, retry=True):
                 with SESSION_STATE:
                     try:
                         store.delete(g.sid)
+                        store.delete_device(current.device_id)
                     finally:
                         with TABLE:
                             registry.pop(g.sid, None)

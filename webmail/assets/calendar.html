@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#20211f">
+  <title>Kalender · Veyro Mail</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="manifest" href="/mail.webmanifest">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/calendar.css">
+  <script src="/device-login.js" defer></script>
+  <script src="/calendar.js" defer></script>
+</head>
+<body>
+  <header class="appbar">
+    <a class="brand" href="./" aria-label="Veyro Mail, indbakke"><img src="/favicon.svg" width="32" height="32" alt="">Veyro <b>Mail</b></a>
+    <span id="identity"></span>
+    <a class="back" href="./">Til indbakken</a>
+  </header>
+  <main>
+    <header class="page-heading"><h1>Kalender</h1><button id="new" class="primary" type="button" hidden>+ Ny aftale</button></header>
+    <p id="status" role="status">Henter kalenderen …</p>
+    <a id="login" href="./" hidden>Log ind i Veyro Mail</a>
+    <button id="retry" type="button" hidden>Prøv igen</button>
+    <div id="calendar" hidden>
+      <section class="month" aria-labelledby="month-title">
+        <header class="month-heading">
+          <h2 id="month-title"></h2>
+          <div class="month-actions"><button type="button" id="prev" aria-label="Forrige måned">‹</button><button type="button" id="today">I dag</button><button type="button" id="next" aria-label="Næste måned">›</button></div>
+        </header>
+        <div class="weekdays" aria-hidden="true"><span>Ma</span><span>Ti</span><span>On</span><span>To</span><span>Fr</span><span>Lø</span><span>Sø</span></div>
+        <div id="days" aria-label="Vælg en dato"></div>
+        <div class="legend"><span>Mine aftaler</span><span id="workshop-legend" hidden>AJ Auto</span></div>
+        <a id="workshop-link" href="https://ajauto-slagelse.dk/admin" target="_blank" rel="noopener noreferrer" hidden>Åbn værkstedets aftaler ↗</a>
+      </section>
+      <section class="agenda" aria-labelledby="day-title">
+        <header class="day-heading"><h2 id="day-title"></h2><span id="zone"></span></header>
+        <p id="range-warning" role="status" hidden>Nogle aftaler kunne ikke vises i denne måned. Vælg en dato for at se dagens aftaler.</p>
+        <p id="agenda-status" role="status"></p>
+        <ol id="events"></ol>
+      </section>
+    </div>
+  </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="event-form">
+      <h2 id="editor-title">Ny aftale</h2>
+      <label>Titel<input name="title" maxlength="160" required></label>
+      <div class="date-fields">
+        <label>Fra<input name="start" type="datetime-local" required></label>
+        <label>Til<input name="end" type="datetime-local" required></label>
+      </div>
+      <label>Sted <small>(valgfrit)</small><input name="location" maxlength="240"></label>
+      <label>Noter <small>(valgfrit)</small><textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+      <p class="form-error" id="editor-error" role="alert"></p>
+      <div class="form-actions"><button type="button" id="delete" class="danger" hidden>Slet aftale</button><button type="button" id="cancel">Annuller</button><button class="primary" id="save">Gem aftale</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

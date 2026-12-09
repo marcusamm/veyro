@@ -45,7 +45,7 @@ h1:focus, h2:focus { outline: none; }
 .glyph, .glyph svg { display: inline-flex; width: 1.15rem; height: 1.15rem; flex-shrink: 0; }
 .entry { --entry-gutter: clamp(1.35rem,6.1vw,7rem); min-height: 100svh; background: var(--mail-bg); color: var(--mail-ink); }
 .entry .appbar { width: min(calc(100% - 2 * var(--entry-gutter)), 86rem); height: 5.25rem; margin: 0 auto; padding: 0; border-color: var(--mail-input-line); background: transparent; }
-.entry .brand b,.entry-home { display: none; }
+.entry .calendar-tab,.entry .brand b,.entry-home { display: none; }
 .entry .entry-home { display: inline; padding-block: .8rem; color: var(--mail-muted); font-size: .9rem; font-weight: 600; text-underline-offset: .24em; }
 .app-links { display: flex; align-items: center; gap: clamp(.5rem, 1.6vw, 1.4rem); margin-left: auto; flex: none; }
 .app-tab { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 .85rem; border-radius: .55rem; color: var(--mail-link); font-size: .88rem; font-weight: 700; text-decoration: none; white-space: nowrap; }

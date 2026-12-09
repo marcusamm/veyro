@@ -1,0 +1,82 @@
+@font-face { font-family:Manrope; src:url('/manrope.woff2') format('woff2'); font-weight:200 800; font-display:swap }
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; font:1rem/1.5 Manrope,system-ui,sans-serif; background:var(--mail-bg); color:var(--mail-ink); min-height:100svh }
+h1,h2,h3,p { margin:0 }
+a { color:var(--mail-link); text-underline-offset:.2em }
+.appbar { display:flex; align-items:center; gap:1.5rem; padding:.9rem clamp(1rem,4vw,4rem); border-bottom:1px solid var(--mail-line); background:var(--mail-panel) }
+.brand { display:flex; align-items:center; gap:.3em; font-weight:750; font-size:1.35rem; letter-spacing:-.06em; color:inherit; text-decoration:none; white-space:nowrap }
+.brand img { margin-right:.25rem }
+.brand b { font-weight:450 }
+#identity { margin-left:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mail-muted); font-size:.86rem }
+.back { font-weight:650; font-size:.9rem; white-space:nowrap }
+main { margin:auto; width:min(73rem,100%); padding:clamp(1.25rem,4vw,3.75rem) clamp(1rem,3vw,2.5rem) 4rem }
+.page-heading,.month-heading,.day-heading { display:flex; align-items:center; justify-content:space-between; gap:.75rem }
+.page-heading { margin-bottom:clamp(1rem,3vw,2.3rem) }
+h1 { font-size:clamp(2.4rem,5vw,4rem); letter-spacing:-.07em; font-weight:700; line-height:1.1 }
+h2 { font-size:clamp(1.2rem,2.2vw,1.5rem); letter-spacing:-.045em; font-weight:700; line-height:1.25 }
+button,input,textarea { font:inherit; color:inherit }
+button { min-height:2.75rem; cursor:pointer; padding:.45rem .8rem; border:1px solid var(--mail-line); border-radius:.5rem; background:var(--mail-surface); font-size:.9rem; font-weight:650 }
+button:hover { background:var(--mail-hover) }
+button:disabled { cursor:wait; opacity:.65 }
+button.primary { border-color:transparent; color:var(--mail-button-ink); background:var(--mail-button) }
+button.primary:hover { background:var(--mail-button-hover) }
+:focus-visible { outline:3px solid var(--mail-focus); outline-offset:2px }
+#calendar { display:grid; align-items:start; grid-template-columns:minmax(18.5rem,24rem) minmax(0,1fr); gap:clamp(1.4rem,4vw,3.6rem) }
+.month { background:var(--mail-panel); border:1px solid var(--mail-line); border-radius:.8rem; padding:clamp(.65rem,1.9vw,1.25rem) }
+.month-heading { margin-bottom:1rem; gap:.35rem }
+.month-actions { display:flex; gap:.15rem }
+.month-actions button { min-width:2.4rem; padding:.3rem; background:transparent; border-color:transparent }
+.month-actions button:hover { background:var(--mail-hover) }
+#prev,#next { font-size:1.5rem; line-height:1 }
+#month-title::first-letter,#day-title::first-letter { text-transform:uppercase }
+.weekdays,#days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; text-align:center }
+.weekdays { margin-bottom:.35rem; color:var(--mail-muted); font-size:.75rem; font-weight:650 }
+.day { display:grid; place-items:center; align-content:center; gap:3px; border:1px solid transparent; background:transparent; min-width:0; min-height:2.7rem; padding:.2rem 0 }
+.day[aria-current=date] { border-color:var(--mail-link) }
+.day[aria-pressed=true] { color:var(--mail-ink); background:var(--mail-selected); box-shadow:inset 0 0 0 1px var(--mail-link) }
+.dots { display:flex; align-items:center; justify-content:center; gap:3px; height:4px }
+.dot,.legend span::before { display:inline-block; width:.4rem; height:.4rem; border-radius:50%; background:var(--mail-link); content:'' }
+.dot { height:4px; width:4px }
+.dot.aj,.legend #workshop-legend::before { background:var(--mail-good) }
+.legend { display:flex; gap:1rem; flex-wrap:wrap; margin-top:.8rem; padding:.8rem .35rem 0; border-top:1px solid var(--mail-line); font-size:.8rem; color:var(--mail-muted) }
+.legend span { display:inline-flex; align-items:center; gap:.4rem }
+#workshop-link { display:inline-block; margin:.6rem .35rem 0; font-size:.8rem }
+.agenda { min-width:0 }
+.day-heading { align-items:baseline; flex-wrap:wrap; padding:.5rem 0 1rem; border-bottom:1px solid var(--mail-line) }
+#zone,#status,#agenda-status,#range-warning { color:var(--mail-muted) }
+#zone { font-size:.76rem }
+#status:not(:empty),#agenda-status:not(:empty),#range-warning:not([hidden]) { margin:1rem 0 }
+ol { list-style:none; margin:0; padding:0 }
+.event { display:grid; grid-template-columns:6.5rem minmax(0,1fr) auto; gap:.7rem; align-items:start; padding:1.05rem 0; border-bottom:1px solid var(--mail-line) }
+.event time { font-size:.88rem; font-variant-numeric:tabular-nums }
+.event h3 { font-size:1.04rem; letter-spacing:-.025em; overflow-wrap:anywhere }
+.event p { margin-top:.25rem; font-size:.85rem; overflow-wrap:anywhere; white-space:pre-line; color:var(--mail-muted) }
+.event .source { color:var(--mail-good); font-weight:650 }
+.event button { align-self:center }
+dialog { width:min(31rem,calc(100% - 1.5rem)); max-height:calc(100svh - 1.5rem); overflow:auto; padding:clamp(1rem,3vw,1.6rem); border:1px solid var(--mail-line); border-radius:.8rem }
+dialog::backdrop { background:#15161399 }
+form { display:grid; gap:1rem }
+label { display:block; min-width:0; font-size:.87rem; font-weight:650 }
+small { color:var(--mail-muted); font-weight:450 }
+input,textarea { width:100%; min-width:0; min-height:2.75rem; display:block; margin-top:.3rem; padding:.48rem .6rem; border:1px solid var(--mail-input-line); border-radius:.4rem; background:var(--mail-panel); font-size:1rem }
+textarea { resize:vertical }
+.date-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem }
+.form-actions { display:flex; align-items:center; justify-content:flex-end; gap:.5rem; flex-wrap:wrap }
+.danger { margin-right:auto; color:var(--mail-error) }
+.form-error { color:var(--mail-error); font-size:.9rem }
+.form-error:empty { display:none }
+@media (max-width:45rem) {
+  #calendar { grid-template-columns:minmax(0,1fr) }
+  .appbar { gap:.7rem }
+  #identity { font-size:.72rem }
+  .month { width:100% }
+  .day { min-height:2.75rem }
+  .event { grid-template-columns:minmax(5rem,auto) minmax(0,1fr) }
+  .event button { grid-column:2; justify-self:start }
+}
+@media (max-width:31rem) {
+  .date-fields { grid-template-columns:minmax(0,1fr) }
+  #identity { display:none }
+  .back { margin-left:auto }
+}

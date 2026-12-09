@@ -1,0 +1,15 @@
+name = "veyro-mail-calendar"
+main = "index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "veyro-kundepanel"
+database_id = "0f56d7df-f658-4f26-b0a7-53ab048d120a"
+migrations_table = "webmail_calendar_migrations"
+migrations_dir = "migrations"

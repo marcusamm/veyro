@@ -1,3 +1,4 @@
+import { workshopUser } from './workshop-access';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -48,21 +49,7 @@ function origin(c:C){return ajOrigin(c.env,new URL(c.req.url).origin);}
 function cookieName(c:C){return new URL(c.req.url).protocol==='https:'?'__Host-aj_session':'aj_session';}
 const sessionSeconds=12*3600;
 async function identity(c:C,value:string):Promise<AjUser|null>{
-  const address = normalizeEmail(value);
-  if (!address) return null;
-  const access = await c.env.DB.prepare(`
-    SELECT s.id AS staffId, s.role, s.active, a.email AS adminEmail
-    FROM (SELECT ? AS email) AS login
-    LEFT JOIN aj_staff s ON s.email = login.email
-    LEFT JOIN aj_workshop_admins a ON a.email = login.email
-  `).bind(address).first<{staffId:number|null; role:'owner'|'staff'|null; active:number|null; adminEmail:string|null}>();
-  if (access?.active && access.role) {
-    const role = access.role === 'staff' && access.adminEmail ? 'admin' : access.role;
-    return {email: address, role, staffId: access.staffId};
-  }
-  if (parseAdminEmails(c.env).has(address)) return {email: address, role: 'operator', staffId: null};
-  if (access?.adminEmail && access.staffId === null) return {email: address, role: 'admin', staffId: null};
-  return null;
+  return workshopUser(c.env.DB, value, parseAdminEmails(c.env));
 }
 async function user(c:C):Promise<AjUser|null>{
   const token=getCookie(c,cookieName(c));if(!token||!/^[A-Za-z0-9_-]{43}$/.test(token))return null;

@@ -1,3 +1,4 @@
+import { calendarListPath, calendarSavePath, calendarDeletePath } from './calendar/routes';
 import { desktopRelease, installerPlatforms } from './desktop_downloads';
 import { unavailablePage } from './view';
 import { aiRoute } from './ai_gateway';
@@ -8,11 +9,13 @@ const bookmarks = new Set(['/forhaandsvisning', '/forhaandsvisning/', '/SOGo', '
 const staticFiles = new Map([
   ['/mail-icon-192.png', '/mail-icon-192.png'], ['/mail-icon-512.png', '/mail-icon-512.png'],
   ['/theme.js', '/theme.js'], ['/theme.css', '/theme.css'],
+  ['/device-login.js', '/device-login.js'],
   ['/mail-notifications.js', '/mail-notifications.js'], ['/notification-worker.js', '/notification-worker.js'],
   ['/inbox.css', '/inbox.css'], ['/webmail.css', '/inbox.css'], ['/inbox.js', '/inbox.js'],
   ['/favicon.svg', '/favicon.svg'], ['/manrope.woff2', '/manrope.woff2'], ['/Manrope-OFL.txt', '/Manrope-OFL.txt'],
   ['/administration.css', '/administration.css'], ['/administration.js', '/administration.js'],
   ['/message-frame.js', '/message-frame.js'], ['/organizer.js', '/organizer.js'],
+  ['/calendar.css', '/calendar.css'], ['/calendar.js', '/calendar.js'],
   ['/team.css', '/team.css'], ['/team.js', '/team.js'],
 ]);
 const policy = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
@@ -44,7 +47,7 @@ const accountPath = /^\/(u|e)\/([0-9a-f]{32})(\/.*)$/;
 const externalCallback = /^\/external\/callback\/(google|microsoft)$/;
 const oauthStart = '/api/oauth/start';
 const externalWrites = new Set(['/api/login', '/api/logout', '/api/send', oauthStart]);
-const browserPages = new Set(['/', '/team', '/administration']);
+const browserPages = new Set(['/', '/team', '/administration', '/calendar']);
 const maxBody = 256 * 1024;
 const submissionPaths = new Set(['/api/send', '/api/scheduled']);
 const uploadLimits = new Map([
@@ -59,6 +62,7 @@ interface Env {
   VEYRO_GOOGLE_WEB_OAUTH?: string;
   VEYRO_MICROSOFT_WEB_OAUTH?: string;
   ASSETS: Fetcher;
+  MAIL_CALENDAR?: Fetcher;
 }
 
 function browserSessions(req: Request, pattern = sessionCookie) {
@@ -230,9 +234,9 @@ async function oauthCallback(req: Request, env: Env, url: URL, provider: string)
   }
 }
 
-async function oauthStartBody(req: Request) {
+async function boundedBody(req: Request, limit: number) {
   const reader = req.body?.getReader();
-  const buffer = new Uint8Array(4096);
+  const buffer = new Uint8Array(limit);
   let length = 0;
   if (reader) {
     for (;;) {
@@ -296,7 +300,7 @@ async function proxy(req: Request, env: Env, url: URL, write: boolean, account: 
     let provider: 'google' | 'microsoft' | 'both' | undefined;
     if (account.external) {
       if (start) {
-        body = await oauthStartBody(req);
+        body = await boundedBody(req, 4096);
         if (body === null) return apiError(req, 'Beskeden er for stor.', 413);
         try {
           const chosen = JSON.parse(body)?.provider;
@@ -351,6 +355,37 @@ async function proxy(req: Request, env: Env, url: URL, write: boolean, account: 
   }
 }
 
+async function calendarApi(req: Request, env: Env, url: URL, account: BrowserAccount) {
+  const write = url.pathname !== calendarListPath;
+  const method = write ? 'POST' : 'GET';
+  if (req.method !== method) return methodNotAllowed(req, method);
+  if (!account.cookie) return apiError(req, 'Log ind igen.', 401);
+  if (write && req.headers.get('Origin') !== webOrigin) return apiError(req, 'Ugyldig oprindelse.', 403);
+  if (write && req.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return apiError(req, 'Send data som JSON.', 415);
+  const sessionUrl = new URL('/api/session', webOrigin);
+  const session = await proxy(new Request(sessionUrl, {headers:req.headers}), env, sessionUrl, false, account);
+  if (!session.ok) return session;
+  const identity = await session.json<{email?:string; csrfToken?:string; external?:boolean}>().catch(() => null);
+  if (!identity || typeof identity.email !== 'string' || !identity.email || identity.external) return apiError(req, 'Log ind med en Veyro-postkasse.', 403);
+  if (write && (!identity.csrfToken || req.headers.get('X-CSRF-Token') !== identity.csrfToken)) return apiError(req, 'Sikkerhedskontrollen mislykkedes.', 403);
+  if (!env.MAIL_CALENDAR) return apiError(req, 'Kalenderen er midlertidigt utilgængelig.', 503);
+  try {
+    const body = write ? await boundedBody(req, 24 * 1024) : null;
+    if (write && body === null) return apiError(req, 'Aftalen er for stor.', 413);
+    // Never pass browser-supplied identity headers, account cookies or CSRF tokens to the calendar store.
+    const headers = new Headers({'X-Veyro-Mailbox':identity.email});
+    if (write) headers.set('Content-Type', 'application/json');
+    const result = await env.MAIL_CALENDAR.fetch(new Request(url, {method, headers, body, redirect:'manual'}));
+    if ((result.status >= 300 && result.status < 400) || !result.headers.get('Content-Type')?.startsWith('application/json')) return apiError(req, 'Kalenderen kunne ikke hentes.', 502);
+    const out = responseHeaders('application/json; charset=utf-8');
+    const refreshed = session.headers.get('Set-Cookie');
+    if (refreshed) out.set('Set-Cookie', refreshed);
+    return new Response(result.body, {status:result.status,headers:out});
+  } catch {
+    return apiError(req, 'Kalenderen er midlertidigt utilgængelig.', 503);
+  }
+}
+
 async function administrationPage(req: Request, env: Env, account: BrowserAccount) {
   const url = new URL('/api/session', webOrigin);
   const session = await proxy(new Request(url, {headers:req.headers}), env, url, false, account);
@@ -358,9 +393,10 @@ async function administrationPage(req: Request, env: Env, account: BrowserAccoun
   const status = session.ok ? 403 : session.status;
   const message = status === 401 ? 'Log ind i Veyro Mail for at fortsætte.'
     : status === 403 ? 'Din konto har ikke adgang til mailadministrationen.' : 'Mailadministrationen er midlertidigt utilgængelig.';
+  const resumeScript = status === 401 ? '<script src="/device-login.js" data-resume-administration defer></script>' : '';
   const page = session.ok && data?.canManageOrganizations === true
     ? await asset(req, env, '/administration.html', true)
-    : localResponse(req, '<!doctype html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mailadministration · Veyro Mail</title><meta name="theme-color" content="#20211f"><script src="/theme.js"></script><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/administration.css"><main class="access"><h1>Mailadministration</h1><p>' + message + '</p><a href="' + account.prefix + '/">Åbn Veyro Mail</a></main></html>', status, 'text/html; charset=utf-8');
+    : localResponse(req, '<!doctype html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mailadministration · Veyro Mail</title><meta name="theme-color" content="#20211f"><script src="/theme.js"></script>' + resumeScript + '<link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/administration.css"><main class="access"><h1>Mailadministration</h1><p>' + message + '</p><a href="' + account.prefix + '/">Åbn Veyro Mail</a></main></html>', status, 'text/html; charset=utf-8');
   const cookie = session.headers.get('Set-Cookie');
   if (cookie) page.headers.set('Set-Cookie', cookie);
   return page;
@@ -398,14 +434,16 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
   }
   const assistant = await aiRoute(req, env, url, account);
   if (assistant) return assistant;
-  const isReadApi = readApi.test(path) || organizerReads.has(path) || adminReads.has(path) || teamRead.test(path);
-  const isWriteApi = writeApi.has(path) || organizerWrites.has(path) || cancelScheduled.test(path) || messageWrite.test(path) || teamWrite.test(path);
+  const calendarWrite = path === calendarSavePath || calendarDeletePath.test(path);
+  const isReadApi = path === calendarListPath || readApi.test(path) || organizerReads.has(path) || adminReads.has(path) || teamRead.test(path);
+  const isWriteApi = calendarWrite || writeApi.has(path) || organizerWrites.has(path) || cancelScheduled.test(path) || messageWrite.test(path) || teamWrite.test(path);
   if (scoped && !browserPages.has(path) && !isReadApi && !isWriteApi) return localResponse(req, 'Siden findes ikke.', 404);
-  if (env.WEBMAIL_ENABLED !== '1' && (path === '/' || path === '/team' || path === '/administration' || bookmarks.has(path) || path === '/SOGo/connect' || isReadApi || isWriteApi)) {
+  if (env.WEBMAIL_ENABLED !== '1' && (browserPages.has(path) || bookmarks.has(path) || path === '/SOGo/connect' || isReadApi || isWriteApi)) {
     if (isReadApi || isWriteApi) return apiError(req, 'Webmail er midlertidigt lukket.', 503);
     const page = read && req.headers.get('Accept')?.includes('text/html');
     return localResponse(req, page ? unavailablePage : 'Webmail er midlertidigt lukket.', 503, page ? 'text/html; charset=utf-8' : undefined);
   }
+  if (path === calendarListPath || calendarWrite) return calendarApi(req, env, url, account);
   if (isReadApi || isWriteApi) {
     if (isWriteApi && req.method === 'POST') return proxy(req, env, url, true, account);
     if (isReadApi && req.method === 'GET') return proxy(req, env, url, false, account);
@@ -465,6 +503,7 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
       return localResponse(req, 'Den aktuelle appversion kunne ikke hentes. Prøv igen om lidt.', 503);
     }
   }
+  if (path === '/calendar') return asset(req, env, '/calendar.html', true);
   if (path === '/team') return asset(req, env, '/team.html', true);
   if (path === '/administration') return administrationPage(req, env, account);
   if (bookmarks.has(path)) return redirect('/');
