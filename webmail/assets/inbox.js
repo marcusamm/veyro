@@ -227,6 +227,10 @@
   }
   function loggedIn(data) {
     if (typeof data.email !== 'string' || !data.email.trim() || typeof data.csrfToken !== 'string' || !data.csrfToken || external !== (data.external === true)) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
+    if (!external && location.hash === '#calendar-login') {
+      location.replace(mailboxRoot + 'calendar');
+      return;
+    }
     session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: !external && data.canManageLabels === true,
       canSendAttachments: data.capabilities?.sendAttachments === true};
     void mailNotifications?.start(session);
@@ -505,7 +509,7 @@
         for (const identity of verified) {
           if (!identity) continue;
           const link = node('a', 'switch-mailbox', identity.email);
-          link.href = identity.root;
+          link.href = identity.root + (!identity.root.startsWith('/e/') && location.hash === '#calendar-login' ? '#calendar-login' : '');
           const kind = identity.root.startsWith('/e/') ? 'Ekstern' : 'Veyro';
           link.setAttribute('aria-label', identity.email);
           link.setAttribute('aria-description', kind === 'Ekstern' ? 'Ekstern postkasse' : 'Veyro-postkasse');

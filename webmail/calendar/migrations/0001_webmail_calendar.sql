@@ -1,4 +1,4 @@
-CREATE TABLE webmail_calendar_events (
+CREATE TABLE IF NOT EXISTS webmail_calendar_events (
   owner TEXT NOT NULL,
   id TEXT NOT NULL,
   title TEXT NOT NULL,
@@ -9,5 +9,5 @@ CREATE TABLE webmail_calendar_events (
   version INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (owner, id)
 ) WITHOUT ROWID;
-CREATE INDEX webmail_calendar_start ON webmail_calendar_events (owner,start_at);
-CREATE INDEX aj_workshop_calendar_start ON aj_bookings (start_at) WHERE status = 'confirmed';
+CREATE INDEX IF NOT EXISTS webmail_calendar_start ON webmail_calendar_events (owner,start_at);
+CREATE INDEX IF NOT EXISTS aj_workshop_calendar_start ON aj_bookings (start_at) WHERE status = 'confirmed';

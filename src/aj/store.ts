@@ -113,11 +113,14 @@ export async function getSlots(env:Env,serviceId:number,date:string,staffId?:num
   const weekday=new Date(`${date}T12:00:00Z`).getUTCDay()||7;
   const from=Date.parse(`${date}T00:00:00Z`)/1000-4*3600;
   const to=from+32*3600;
-  const [busyResult,blockedResult]=await Promise.all([
-    env.DB.prepare("SELECT id,staff_id,start_at,end_at FROM aj_bookings WHERE status='confirmed' AND start_at<? AND end_at>? AND id<>?").bind(to,from,excludeBookingId??'').all<{staff_id:number;start_at:number;end_at:number}>(),
-    env.DB.prepare('SELECT staff_id,start_at,end_at FROM aj_blocks WHERE start_at<? AND end_at>?').bind(to,from).all<{staff_id:number;start_at:number;end_at:number}>()
-  ]);
-  const busy=[...busyResult.results,...blockedResult.results];
+  const busy = await env.DB.prepare(`
+    SELECT staff_id, start_at, end_at FROM aj_bookings
+    WHERE status='confirmed' AND start_at<?1 AND end_at>?2 AND id<>?3
+    UNION ALL
+    SELECT staff_id, start_at, end_at FROM aj_blocks WHERE start_at<?1 AND end_at>?2
+    UNION ALL
+    SELECT staff_id, start_at, end_at FROM aj_staff_private_busy WHERE start_at<?1 AND end_at>?2
+  `).bind(to, from, excludeBookingId ?? '').all<{ staff_id: number; start_at: number; end_at: number }>();
   const slots:Slot[]=[];const seen=new Set<string>();
   for(const member of staff) for(const h of hours.filter(x=>x.staffId===member.id&&x.weekday===weekday)) {
     const begin=timeMinute(h.startTime),end=h.endTime==='24:00'?1440:timeMinute(h.endTime);
@@ -125,7 +128,7 @@ export async function getSlots(env:Env,serviceId:number,date:string,staffId?:num
       const finish=start+service.durationMinutes!*60,p=zonedParts(finish);
       // Avoid an appointment crossing a DST jump or local midnight: its stated wall duration must be exact.
       if(start<=nowSec()||p.date!==date||p.minute!==minute+service.durationMinutes!)continue;
-      if(busy.some(b=>b.staff_id===member.id&&b.start_at<finish&&b.end_at>start))continue;
+      if(busy.results.some(b=>b.staff_id===member.id&&b.start_at<finish&&b.end_at>start))continue;
       const key=`${start}:${member.id}`;if(seen.has(key))continue;seen.add(key);
       slots.push({startAt:iso(start),staffId:member.id,staffName:member.name});
     }

@@ -5,6 +5,7 @@ on:
     paths:
       - 'webmail/**'
       - 'src/aj/workshop-access.ts'
+      - 'src/aj/hosts.ts'
       - 'ios/**'
       - '.github/workflows/ios.yml'
       - 'scripts/ios-beta-release.sh'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'webmail/**'
       - 'src/aj/workshop-access.ts'
+      - 'src/aj/hosts.ts'
       - 'ios/**'
       - '.github/workflows/ios.yml'
       - 'scripts/ios-beta-release.sh'

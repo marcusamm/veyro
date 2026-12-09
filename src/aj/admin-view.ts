@@ -6,8 +6,8 @@ export function adminPage(testDrivesEnabled: boolean) {
   return `<section class="aj-admin" aria-labelledby="admin-title">
     <div class="adm-top"><div><h1 id="admin-title">Værkstedets administration</h1><p class="adm-muted">Se aftaler, ret bookingtider og administrer biler til salg.</p></div><button class="adm-button adm-secondary" id="adm-logout" hidden>Log ud</button></div>
     <div id="adm-message" role="status" aria-live="polite" hidden></div>
-    <section class="adm-login" id="adm-login"><h2>Log ind</h2><p>Få et login-link på den e-mail, der er tilknyttet din bruger.</p><form id="adm-login-form"><label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="Din e-mail"></label><button class="adm-button" type="submit">Send login-link</button><p class="adm-muted" id="adm-login-status" role="status"></p></form></section>
-    <div id="adm-workspace" hidden><div class="adm-toolbar"><p id="adm-identity"></p><span class="adm-time-note">Dansk tid</span></div><div class="adm-layout"><button id="adm-nav-toggle" class="adm-nav-toggle adm-button adm-secondary" type="button" aria-expanded="false" aria-controls="adm-navigation">Vælg side</button><nav id="adm-navigation" class="adm-nav" aria-label="Administration"><button data-panel="appointments" aria-current="page">Aftaler</button><button data-panel="calendar">Kalender på mobilen</button><button data-panel="cars">Biler til salg</button>${testDrivesEnabled ? '<button data-panel="drives" data-workshop-admin>Køresedler</button>' : ''}<button data-panel="messages" data-workshop-admin>Beskeder</button><button data-panel="services" data-workshop-admin>Ydelser</button><button data-panel="hours" data-workshop-admin>Bookingtider og pauser</button><button data-panel="staff" data-access-manager>Medarbejdere</button><button data-panel="settings" data-workshop-admin>Opsætning og kampagne</button></nav><div class="adm-content" id="adm-content" aria-live="polite"></div></div></div>
+    <section class="adm-login" id="adm-login"><h2>Log ind</h2><p>Få et login-link på den e-mail, der er tilknyttet din bruger.</p><form id="adm-login-form"><label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="Din e-mail"></label><button class="adm-button" type="submit">Send login-link</button><button type="submit" class="adm-button adm-secondary" value="calendar">Log ind og forbind min kalender</button><p class="adm-muted" id="adm-login-status" role="status"></p></form></section>
+    <div id="adm-workspace" hidden><div class="adm-toolbar"><p id="adm-identity"></p><span class="adm-time-note">Dansk tid</span></div><div class="adm-layout"><button id="adm-nav-toggle" class="adm-nav-toggle adm-button adm-secondary" type="button" aria-expanded="false" aria-controls="adm-navigation">Vælg side</button><nav id="adm-navigation" class="adm-nav" aria-label="Administration"><button data-panel="appointments" aria-current="page">Aftaler</button><button data-panel="calendar">Kalender</button><button data-panel="cars">Biler til salg</button>${testDrivesEnabled ? '<button data-panel="drives" data-workshop-admin>Køresedler</button>' : ''}<button data-panel="messages" data-workshop-admin>Beskeder</button><button data-panel="services" data-workshop-admin>Ydelser</button><button data-panel="hours" data-workshop-admin>Bookingtider og pauser</button><button data-panel="staff" data-access-manager>Medarbejdere</button><button data-panel="settings" data-workshop-admin>Opsætning og kampagne</button></nav><div class="adm-content" id="adm-content" aria-live="polite"></div></div></div>
     <noscript>Slå JavaScript til for at bruge værkstedets administration.</noscript>
   </section>`;
 }
@@ -80,6 +80,7 @@ export const adminJs = String.raw`
     let calendarMonth = selectedDate.slice(0, 7);
     let staffFilter = '';
     let currentCalendarUrl = '';
+    let calendarUrlStaff = '';
     const canManageAccess = () => ['owner', 'operator'].includes(state.user.role);
     const canManageWorkshop = () => canManageAccess() || state.user.role === 'admin';
     const roleLabels = { owner: 'Ejer', operator: 'Veyro-administration', admin: 'Administrator', staff: 'Medarbejder' };
@@ -160,8 +161,8 @@ export const adminJs = String.raw`
         if (success)
             message(success);
     }
-    function loginView() { $('#adm-login').hidden = false; $('#adm-workspace').hidden = true; $('#adm-logout').hidden = true; state = null; }
-    $('#adm-login-form').addEventListener('submit', e => { e.preventDefault(); busy(e.currentTarget, async () => { await api('login', 'POST', { email: new FormData(e.currentTarget).get('email') }); $('#adm-login-status').textContent = 'Hvis e-mailen er tilknyttet en bruger, modtager du et login-link. Tjek også uønsket post.'; }); });
+    function loginView() { currentCalendarUrl = ''; calendarUrlStaff = ''; $('#adm-content').replaceChildren(); $('#adm-login').hidden = false; $('#adm-workspace').hidden = true; $('#adm-logout').hidden = true; state = null; }
+    $('#adm-login-form').addEventListener('submit', e => { e.preventDefault(); busy(e.currentTarget, async () => { await api('login', 'POST', { email: new FormData(e.currentTarget).get('email'), view:e.submitter?.value === 'calendar' ? 'calendar' : undefined }); $('#adm-login-status').textContent = 'Hvis e-mailen er tilknyttet en bruger, modtager du et login-link. Tjek også uønsket post.'; }); });
     $('#adm-logout').addEventListener('click', e => busy(e.currentTarget.parentElement, async () => { await api('logout', 'POST', {}); location.assign('/admin'); }));
     document.querySelectorAll('[data-panel]').forEach(button => button.addEventListener('click', () => { panel = button.dataset.panel; message(''); render(); const heading = $('#adm-content h2'); if (heading) {
         heading.setAttribute('tabindex', '-1');
@@ -249,11 +250,74 @@ export const adminJs = String.raw`
         return '<article class="adm-booking"><time datetime="' + esc(b.start) + '">' + esc(tzTime(b.start)) + '<small><span class="sr-only">Forventet slut </span>ca. ' + esc(tzTime(b.end)) + '</small></time><div class="adm-narrow"><h3>' + esc(b.serviceName || serviceName(b.serviceId)) + '</h3><p><strong>' + esc(b.name) + '</strong> · ' + esc(staffName(b.staffId)) + '</p><p class="adm-wrap"><a href="tel:' + esc(String(b.phone || '').replace(/[^+\d]/g, '')) + '">' + esc(b.phone) + '</a> · <a href="mailto:' + esc(b.email) + '">' + esc(b.email) + '</a></p>' + (b.plate ? '<p>Nummerplade: ' + esc(b.plate) + '</p>' : '') + (b.note ? '<p class="adm-note">' + esc(b.note) + '</p>' : '') + (b.status === 'cancelled' ? '' : '<details class="adm-gap16"><summary>Flyt eller aflys</summary><form class="adm-form adm-pad18" data-change-booking="' + esc(b.id) + '"><label>Ny dato<input name="date" type="date" value="' + esc(isoDay(b.start)) + '" required></label><label>Kalender<select name="staffId">' + staffOptions(b.staffId) + '</select></label><button class="adm-button adm-secondary" type="button" data-load-slots>Hent ledige tider</button><label>Ledig tid<select name="slot" required disabled><option value="">Hent ledige tider først</option></select></label><p class="adm-hint" data-slot-status role="status"></p><div class="adm-actions"><button class="adm-button" type="submit" disabled>Gem ny tid</button><button class="adm-button adm-danger" type="button" data-cancel-booking="' + esc(b.id) + '">Aflys aftale</button></div></form></details>') + '</div><span class="adm-badge' + (b.status === 'cancelled' ? ' is-off' : '') + '">' + (b.status === 'cancelled' ? 'Aflyst' : 'Bekræftet') + '</span></article>';
     }
     function renderCalendar(el) {
-        el.innerHTML = head('Kalenderen på mobilen', 'Abonnér på din personlige kalender for at se dine aftaler i din kalenderapp.') + '<div class="adm-card"><h3>Se aftaler på mobilen</h3><p class="adm-muted">Aftaler oprettes, flyttes og aflyses i bookingsystemet. Kalenderappen viser aftalerne og henter opdateringer med sit eget interval.</p><p class="adm-hint">Linket giver adgang til dine aftaler. Del det ikke med andre. En ny kobling lukker det tidligere link.</p>' + (canManageWorkshop() ? '<label class="adm-margin20">Kalender<select id="adm-calendar-staff">' + staffOptions(staffFilter || String(state.user.staffId || '')) + '</select></label>' : '') + (currentCalendarUrl ? '<div class="adm-calendar-url" id="adm-calendar-url">' + esc(currentCalendarUrl) + '</div><div class="adm-actions"><a class="adm-button" href="' + esc(currentCalendarUrl.replace(/^https?:/, 'webcal:')) + '">Åbn i kalenderapp</a><button class="adm-button adm-secondary" id="adm-copy-calendar">Kopiér link</button></div><hr class="adm-divider">' : '') + '<button class="adm-button adm-secondary" id="adm-rotate-calendar">' + (currentCalendarUrl ? 'Opret ny kobling' : 'Opret kalenderkobling') + '</button></div>';
-        $('#adm-calendar-staff')?.addEventListener('change', e => { staffFilter = e.target.value; currentCalendarUrl = ''; render(); });
-        $('#adm-rotate-calendar').addEventListener('click', e => busy(e.currentTarget.parentElement, async () => { if (currentCalendarUrl && !confirm('Vil du erstatte kalenderkoblingen? Den gamle kobling holder op med at virke.'))
-            return; const staffId = Number($('#adm-calendar-staff')?.value || state.user.staffId); if (!staffId)
-            throw new Error('Opret først en medarbejder med kalender.'); const data = await api('calendar', 'POST', { staffId }); currentCalendarUrl = data.url; render(); message('Kalenderkoblingen er oprettet.'); }));
+        const staffId = canManageWorkshop()
+            ? (staffFilter || String(state.user.staffId || state.staff.find(x => x.active)?.id || ''))
+            : String(state.user.staffId || '');
+        const staff = state.staff.find(person => person.id === staffId && person.active);
+        if (staffId !== calendarUrlStaff) currentCalendarUrl = '';
+        const choose = canManageWorkshop() ? '<label>Medarbejder<select id="adm-calendar-staff">' +
+            state.staff.filter(x => x.active).map(x => '<option value="' + esc(x.id) + '"' + (x.id === staffId ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></label>' : '';
+        el.innerHTML = head('Kalender', 'Vælg, hvor du vil se værkstedets aftaler.') + choose;
+        $('#adm-calendar-staff')?.addEventListener('change', e => { staffFilter = e.target.value; render(); });
+        if (!staff) { el.insertAdjacentHTML('beforeend', empty('Vælg en aktiv medarbejder med kalender.')); return; }
+        el.insertAdjacentHTML('beforeend', '<section class="adm-card"><h3>Kobl til Veyro Mail</h3>' +
+            '<p class="adm-muted">Se bookinger for ' + esc(staff.name) + ' i arbejdsmailens kalender. Private aftaler spærrer tiden på bookingsiden. Kunder kan kun se ledige tider.</p>' +
+            '<form id="adm-pair-form"><label>Arbejdsmail<input name="mailbox" type="email" required value="' + esc(staff.email || '') + '"></label>' +
+            '<div class="adm-actions"><button class="adm-button">Opret forbindelse</button><button type="button" class="adm-button adm-secondary" id="adm-disconnect" hidden>Afbryd forbindelse</button></div>' +
+            '<p id="adm-link-status"></p><p id="adm-pair-next" role="status"></p></form></section>' +
+            '<section class="adm-card"><h3>Abonnér med et kalenderlink</h3><p class="adm-muted">Brug linket til at læse aftaler i en kalenderapp. Alle med linket kan se værkstedets aftaler for denne medarbejder.</p>' +
+            (currentCalendarUrl ? '<div class="adm-calendar-url" id="adm-calendar-url">' + esc(currentCalendarUrl) + '</div><div class="adm-actions">' +
+            '<a class="adm-button" href="' + esc(currentCalendarUrl.replace(/^https?:/, 'webcal:')) + '">Åbn i kalenderapp</a>' +
+            '<a class="adm-button adm-secondary" target="_blank" rel="noopener noreferrer" href="https://mail.veyro.dk/calendar#subscribe=' + encodeURIComponent(currentCalendarUrl) + '">Føj til Veyro Mail</a>' +
+            '<button class="adm-button adm-secondary" id="adm-copy-calendar">Kopiér link</button></div>' : '') +
+            '<button class="adm-button adm-secondary" id="adm-rotate-calendar">' + (currentCalendarUrl ? 'Erstat kalenderlink' : 'Opret kalenderlink') + '</button></section>');
+        const pairForm = $('#adm-pair-form');
+        const nextStep = $('#adm-pair-next');
+        const linkStatus = $('#adm-link-status'), disconnect = $('#adm-disconnect');
+        let statusRequest = 0;
+        async function readLinkStatus() {
+            const request = ++statusRequest;
+            try {
+                const data = await api('calendar/connection?staffId=' + encodeURIComponent(staffId));
+                if (!linkStatus.isConnected || statusRequest !== request) return;
+                const text = [];
+                if (data.linked) text.push('Forbundet med ' + data.linked + '.');
+                if (data.invited) text.push('Afventer bekræftelse fra ' + data.invited + '.');
+                linkStatus.textContent = text.join(' ');
+                disconnect.hidden = !data.linked && !data.invited;
+            } catch {
+                if (linkStatus.isConnected && statusRequest === request) {
+                    linkStatus.textContent = 'Kunne ikke hente forbindelsens status.';
+                    disconnect.hidden = false;
+                }
+            }
+        }
+        void readLinkStatus();
+        pairForm.mailbox.oninput = () => nextStep.replaceChildren();
+        pairForm.onsubmit = e => {
+            e.preventDefault();
+            busy(pairForm, async () => {
+                nextStep.replaceChildren();
+                const mailbox = pairForm.mailbox.value.trim();
+                const data = await api('calendar/pair', 'POST', {staffId:Number(staffId), mailbox});
+                const link = document.createElement('a');
+                link.href = 'https://mail.veyro.dk/calendar#pair=' + encodeURIComponent(data.token);
+                link.rel = 'noopener noreferrer'; link.target = '_blank';
+                link.textContent = 'Åbn Veyro Mail og bekræft';
+                nextStep.append('Log ind som ' + mailbox + ' inden for ti minutter. ', link);
+                await readLinkStatus();
+            });
+        };
+        $('#adm-disconnect').onclick = () => busy(pairForm, async () => {
+            if (!confirm('Afbryd kalenderforbindelsen for ' + staff.name + '? Private aftaler vil ikke længere spærre tider i værkstedets kalender.')) return;
+            await api('calendar/disconnect', 'POST', {staffId:Number(staffId)});
+            nextStep.replaceChildren(); await readLinkStatus(); message('Kalenderforbindelsen er afbrudt.');
+        });
+        $('#adm-rotate-calendar').onclick = e => busy(e.currentTarget.parentElement, async () => {
+            if (!confirm('Opret et nyt kalenderlink? Et eventuelt tidligere link holder op med at virke.')) return;
+            const data = await api('calendar', 'POST', {staffId:Number(staffId)});
+            calendarUrlStaff = staffId; currentCalendarUrl = data.url; render(); message('Kalenderlinket er oprettet.');
+        });
         $('#adm-copy-calendar')?.addEventListener('click', e => busy(e.currentTarget.parentElement, async () => { await navigator.clipboard.writeText(currentCalendarUrl); message('Kalenderlinket er kopieret.'); }));
     }
     function renderServices(el) {
@@ -322,8 +386,10 @@ export const adminJs = String.raw`
         el.innerHTML = head('Beskeder fra hjemmesiden', 'Beskeder fra kontaktformularen er gemt her. Svar kunden via telefon eller e-mail.') + (messages.length ? messages.map(m => '<article class="adm-card"><h3>' + esc(m.name) + '</h3><p><a href="mailto:' + esc(m.email) + '">' + esc(m.email) + '</a>' + (m.phone ? ' · <a href="tel:' + esc(String(m.phone).replace(/[^+\d]/g, '')) + '">' + esc(m.phone) + '</a>' : '') + '</p><p class="adm-note">' + esc(m.message || m.body) + '</p>' + (m.createdAt ? '<p class="adm-hint">' + esc(tzDate(m.createdAt)) + ' ' + esc(tzTime(m.createdAt)) + '</p>' : '') + '</article>').join('') : empty('Ingen beskeder endnu.'));
     }
     function prepareLogin() {
-        const loginToken = new URLSearchParams(location.hash.slice(1)).get('token') || new URLSearchParams(location.search).get('token');
+        const fragment = new URLSearchParams(location.hash.slice(1));
+        const loginToken = fragment.get('token') || new URLSearchParams(location.search).get('token');
         if (loginToken) {
+            panel = fragment.get('view') === 'calendar' ? 'calendar' : 'appointments';
             history.replaceState(null, '', location.pathname);
             loginView();
             $('#adm-login').innerHTML = '<h2>Bekræft dit login</h2><p>Fortsæt for at åbne AJ Autos administration med det sikre link fra din mail.</p><button id="adm-verify" class="adm-button">Log ind på værkstedet</button><p class="adm-gap20"><a href="/admin">Send et nyt login-link</a></p>';

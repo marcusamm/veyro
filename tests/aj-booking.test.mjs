@@ -1,7 +1,7 @@
 // AJ Auto integration tests use a fresh local D1 and the local Resend simulator.
 // No real customer or workshop receives mail, and no production database is touched.
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
@@ -446,6 +446,56 @@ describe('AJ Auto appointment lifecycle', () => {
     }
   });
 
+  it('uses only paired private intervals when viewing, booking and moving workshop appointments', async () => {
+    const date = dayAfter(65);
+    const slots = await available(date);
+    const before = slots[0], during = slots[3], after = slots[6];
+    const start = Date.parse(during.startAt) / 1000;
+    const end = Date.parse(after.startAt) / 1000;
+    const mailbox = 'linked-work@example.test';
+    const privateTitle = 'Personlig aftale hos lægen';
+    const customer = new AjClient(stack.base);
+    try {
+      sql(`INSERT INTO webmail_calendar_events(owner,id,title,start_at,end_at,location,notes)
+           VALUES ('${mailbox}','private-booking-test','${privateTitle}',${start},${end},'Privat sted','Privat note');
+           INSERT INTO aj_calendar_subscriptions(mailbox,staff_id,token_hash)
+           VALUES ('${mailbox}',${ownerId},'read-only-test');`);
+      expect((await available(date)).some(s => s.startAt === during.startAt)).toBe(true);
+      sql(`INSERT INTO aj_calendar_links(staff_id, mailbox) VALUES (${ownerId}, '${mailbox}')`);
+      const remaining = await available(date);
+      expect(remaining).toEqual(slots.filter(slot => {
+        const stamp = Date.parse(slot.startAt) / 1000;
+        return stamp >= end || stamp + 45 * 60 <= start;
+      }));
+      expect(remaining).toContainEqual(before);
+      expect(remaining).toContainEqual(after);
+      const publicResult = await customer.read(`/api/slots?serviceId=${serviceId}&date=${date}`);
+      for (const secret of [privateTitle, 'Privat sted', 'Privat note', mailbox]) {
+        expect(publicResult.text).not.toContain(secret);
+      }
+      const colleague = await available(date, colleagueId);
+      expect(colleague.some(s => s.startAt === during.startAt)).toBe(true);
+
+      const rejected = await customer.send('/api/bookings', bookingInput(during, 'busy@example.test'));
+      expect(rejected.status, rejected.text).toBe(409);
+      expect(rejected.data.error).toMatch(/ikke længere ledig/);
+      expect(rejected.text).not.toContain(privateTitle);
+      const existing = await reserve(before, 'boundary@example.test');
+      const move = await customer.send('/api/manage/reschedule', {
+        token: existing.token, startAt: during.startAt, staffId: ownerId,
+      });
+      expect(move.status, move.text).toBe(409);
+      expect((await adminData()).bookings.find(b => b.id === existing.booking.id).startAt).toBe(before.startAt);
+      expectSuccess(await customer.send('/api/manage/cancel', {token:existing.token}));
+      sql(`DELETE FROM webmail_calendar_events WHERE owner='${mailbox}' AND id='private-booking-test'`);
+      expect(await available(date)).toEqual(slots);
+    } finally {
+      sql(`DELETE FROM aj_calendar_links WHERE mailbox='${mailbox}';
+           DELETE FROM aj_calendar_subscriptions WHERE mailbox='${mailbox}';
+           DELETE FROM webmail_calendar_events WHERE owner='${mailbox}';`);
+    }
+  });
+
   it('accepts only one of simultaneous overlapping bookings on the same calendar', async () => {
     const slots = await available(dayAfter(10));
     expect(new Date(slots[1].startAt).getTime() - new Date(slots[0].startAt).getTime()).toBeLessThan(45 * 60_000);
@@ -501,6 +551,100 @@ describe('AJ Auto appointment lifecycle', () => {
 });
 
 describe('AJ Auto individual access and calendar', () => {
+  it('issues a mailbox-bound calendar invitation and revokes only the authorized staff connection', async () => {
+    const mechanic = (await signIn(colleagueEmail)).client;
+    const publicClient = new AjClient(stack.base);
+    const pair = '/api/admin/calendar/pair', disconnect = '/api/admin/calendar/disconnect';
+    const status = staffId => '/api/admin/calendar/connection?staffId=' + staffId;
+    const mailbox = 'work-calendar@example.test';
+    const own = {staffId:colleagueId, mailbox};
+    expect((await publicClient.send(pair, own)).status).toBe(401);
+    expect((await publicClient.read(status(colleagueId))).status).toBe(401);
+    expect((await mechanic.read(status(ownerId))).status).toBe(403);
+    expect((await mechanic.send(pair, {...own, staffId:ownerId})).status).toBe(403);
+    expect((await mechanic.send(pair, {...own, mailbox:'invalid'})).status).toBe(400);
+    const first = expectSuccess(await mechanic.send(pair, own));
+    const reissued = await mechanic.send(pair, own);
+    expect(reissued.status, reissued.text).toBe(201);
+    expect(reissued.data.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(reissued.data.token).not.toBe(first.token);
+    expect(expectSuccess(await mechanic.read(status(colleagueId)))).toEqual({linked:null, invited:mailbox});
+    expect(expectSuccess(await operator.read(status(colleagueId)))).toEqual({linked:null, invited:mailbox});
+    const hash = createHash('sha256').update(reissued.data.token).digest('hex');
+    const tickets = sql(`SELECT mailbox, token_hash, expires_at-unixepoch() AS remaining FROM aj_calendar_pairing_tickets WHERE staff_id=${colleagueId}`);
+    expect(tickets).toHaveLength(1);
+    expect(tickets[0]).toMatchObject({mailbox, token_hash:hash});
+    expect(tickets[0].remaining).toBeGreaterThan(0);
+    expect(tickets[0].remaining).toBeLessThanOrEqual(600);
+    expect(sql(`SELECT mailbox FROM aj_calendar_links WHERE staff_id=${colleagueId}`)).toEqual([]);
+    sql(`INSERT INTO aj_calendar_links(staff_id, mailbox) VALUES (${colleagueId}, '${mailbox}');`);
+    expect(expectSuccess(await mechanic.read(status(colleagueId))).linked).toBe(mailbox);
+    expect((await publicClient.send(disconnect, own)).status).toBe(401);
+    expect((await mechanic.send(disconnect, {staffId:ownerId})).status).toBe(403);
+    expectSuccess(await mechanic.send(disconnect, own));
+    expect(expectSuccess(await mechanic.read(status(colleagueId)))).toEqual({linked:null, invited:null});
+    expect(sql(`SELECT mailbox FROM aj_calendar_links WHERE staff_id=${colleagueId}
+               UNION ALL SELECT mailbox FROM aj_calendar_pairing_tickets WHERE staff_id=${colleagueId}`)).toEqual([]);
+  });
+
+  it('lets the owner sign in directly to the workshop calendar and hand off or revoke a staff invitation', async () => {
+    const mailbox = 'workshop-browser@example.test';
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext();
+      const loginPage = await context.newPage();
+      await loginPage.goto(stack.base + '/admin');
+      const previous = (await mails()).length;
+      await loginPage.getByLabel('E-mail',{exact:true}).fill(ownerEmail);
+      await loginPage.getByRole('button',{name:'Log ind og forbind min kalender'}).click();
+      const message = await waitFor(async () => (await mails()).slice(previous).find(item => item.to.includes(ownerEmail)));
+      const magic = new URL(message.text.match(/https?:\/\/\S+/)[0]);
+      expect(magic.pathname).toBe('/admin');
+      expect(magic.search).toBe('');
+      expect(magic.hash).toMatch(/^#token=[A-Za-z0-9_-]{43}&view=calendar$/);
+      // Use the local workshop origin and the exact path/fragment received by the employee.
+      const page = await context.newPage();
+      await page.goto(stack.base + magic.pathname + magic.hash);
+      await page.getByRole('button',{name:'Log ind på værkstedet'}).click();
+      await page.getByRole('heading',{name:'Kobl til Veyro Mail'}).waitFor();
+      expect(await page.getByRole('button',{name:'Kalender',exact:true}).getAttribute('aria-current')).toBe('page');
+      expect(new URL(page.url()).hash).toBe('');
+      await page.getByRole('button',{name:'Aftaler',exact:true}).click();
+      await page.getByRole('button',{name:'Kalender',exact:true}).click();
+      const choose = page.getByRole('combobox',{name:/Medarbejder/});
+      await choose.selectOption(String(colleagueId));
+      await page.getByRole('heading',{name:'Kobl til Veyro Mail'}).waitFor();
+      const email = page.getByLabel('Arbejdsmail',{exact:true});
+      expect(await email.inputValue()).toBe(colleagueEmail);
+      await email.fill(mailbox);
+      await page.getByRole('button',{name:'Opret forbindelse'}).click();
+      const invitation = page.getByRole('link',{name:'Åbn Veyro Mail og bekræft'});
+      const link = new URL(await invitation.getAttribute('href'));
+      expect(link.origin + link.pathname).toBe('https://mail.veyro.dk/calendar');
+      expect(link.search).toBe('');
+      expect(link.hash).toMatch(/^#pair=[A-Za-z0-9_-]{43}$/);
+      expect(await invitation.getAttribute('rel')).toContain('noreferrer');
+      await page.getByText('Log ind som ' + mailbox,{exact:false}).waitFor();
+      const pending = page.getByText('Afventer bekræftelse fra ' + mailbox + '.',{exact:true});
+      await pending.waitFor();
+      await choose.selectOption(String(ownerId));
+      expect(await invitation.count()).toBe(0);
+      expect(await page.getByText(mailbox,{exact:false}).count()).toBe(0);
+      await choose.selectOption(String(colleagueId));
+      await pending.waitFor();
+      const disconnect = page.getByRole('button',{name:'Afbryd forbindelse'});
+      page.once('dialog',dialog => dialog.dismiss());
+      await disconnect.click();
+      expect(await pending.isVisible()).toBe(true);
+      page.once('dialog',dialog => dialog.accept());
+      await disconnect.click();
+      await page.getByText('Kalenderforbindelsen er afbrudt.').waitFor();
+      expect(await pending.isVisible()).toBe(false);
+      expect(await disconnect.isVisible()).toBe(false);
+      expect(expectSuccess(await operator.read('/api/admin/calendar/connection?staffId=' + colleagueId))).toEqual({linked:null,invited:null});
+    } finally { await browser.close(); }
+  });
+
   it('shows staff only their own appointments and blocks changes to another calendar', async () => {
     const mechanic = (await signIn(colleagueEmail)).client;
     const view = expectSuccess(await mechanic.read('/api/admin/data'));
@@ -949,12 +1093,12 @@ describe('AJ Auto browser journeys', () => {
         await page.goto(stack.base + '/admin');
         await page.locator('#adm-login-form').waitFor();
         await screenshot('admin-login');
-        await page.locator('#adm-login-form button[type=submit]').click();
+        await page.getByRole('button',{name:'Send login-link',exact:true}).click();
         await expectFieldError(page.locator('#adm-login-form [name=email]'), 'Skriv din e-mailadresse.');
         expect(postedForms).not.toContain('/api/admin/login');
         const beforeLogin = (await mails()).length;
         await page.locator('#adm-login-form [name=email]').fill(ADMIN_EMAIL);
-        await page.locator('#adm-login-form button[type=submit]').click();
+        await page.getByRole('button',{name:'Send login-link',exact:true}).click();
         const loginMail = await waitFor(async () => (await mails()).slice(beforeLogin).find(item => item.to.includes(ADMIN_EMAIL)));
         // Open the personal link as a fresh page load, as an email client would.
         await page.goto('about:blank');

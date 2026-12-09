@@ -1,6 +1,7 @@
+import { appointmentScope, listConnections, changeConnection, databaseErrorText } from './connections';
 import { workshopUser } from '../../src/aj/workshop-access';
 import { normalizeEmail } from '../../src/lib/db';
-import { calendarListPath, calendarSavePath, calendarDeletePath, calendarId } from './routes';
+import { calendarListPath, calendarSavePath, calendarDeletePath, calendarId, calendarConnectionWrites } from './routes';
 
 const day = 86400;
 const longestEvent = 366 * day;
@@ -30,23 +31,24 @@ async function loadCalendar(db: D1Database, email: string, url: URL) {
   });
   const [from, to] = bounds;
   if (!instant(from) || !instant(to) || to <= from || to - from > 62 * day) throw new InvalidCalendarData('Vælg en periode på højst 62 dage.');
-  const [personal, member] = await Promise.all([
+  const [personal, member, connections] = await Promise.all([
     db.prepare(`SELECT ${columns}, 'personal' AS source FROM webmail_calendar_events
       WHERE owner=? AND start_at>=? AND start_at<? AND end_at>? ORDER BY start_at,id LIMIT ?`).bind(email, from - longestEvent, to, from, maxRows + 1).all<CalendarEvent>(),
     workshopUser(db, email),
+    listConnections(db, email),
   ]);
   const events = personal.results;
-  if (member) {
-    const staffOnly = member.role === 'staff';
+  const scope = appointmentScope(member, connections);
+  if (scope) {
     // AJ bookings begin and end on the same local day. Return only information useful in the calendar.
     const workshop = await db.prepare(`SELECT 'aj:' || id AS id, 'aj' AS source, service_name || ' · ' || name AS title,
       start_at AS start, end_at AS end, 'AJ Auto' AS location, staff_name AS notes, version FROM aj_bookings
-      WHERE status='confirmed' AND start_at>=? AND start_at<? AND end_at>? ${staffOnly ? 'AND staff_id=?' : ''}
-      ORDER BY start_at,id LIMIT ?`).bind(from - 2 * day, to, from, ...(staffOnly ? [member.staffId] : []), maxRows + 1).all<CalendarEvent>();
+      WHERE status='confirmed' AND start_at>=? AND start_at<? AND end_at>? ${scope.sql}
+      ORDER BY start_at,id LIMIT ?`).bind(from - 2 * day, to, from, ...scope.args, maxRows + 1).all<CalendarEvent>();
     events.push(...workshop.results);
   }
   events.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
-  return { events: events.slice(0, maxRows), workshop: !!member, truncated: events.length > maxRows };
+  return { events: events.slice(0, maxRows), workshop: !!scope, connections, truncated: events.length > maxRows };
 }
 function eventData(input: Record<string, unknown>): CalendarEvent {
   const { id, start, end, version } = input;
@@ -87,11 +89,15 @@ export async function handleCalendar(request: Request, db: D1Database): Promise<
   try {
     if (url.pathname === calendarListPath && request.method === 'GET') return Response.json(await loadCalendar(db, email, url));
     const deletion = calendarDeletePath.exec(url.pathname);
-    if ((url.pathname !== calendarSavePath && !deletion) || request.method !== 'POST') return Response.json({ error: 'Ukendt kalenderhandling.' }, { status: 404 });
+    if ((url.pathname !== calendarSavePath && !deletion && !calendarConnectionWrites.has(url.pathname)) || request.method !== 'POST') return Response.json({ error: 'Ukendt kalenderhandling.' }, { status: 404 });
     const input = await request.json<Record<string, unknown>>().catch(() => null);
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new InvalidCalendarData('Aftalen kunne ikke læses.');
+    if (calendarConnectionWrites.has(url.pathname)) return await changeConnection(db, email, url.pathname, input);
     return deletion ? await remove(db, email, deletion[1]!, input.version) : await save(db, email, eventData(input));
   } catch (error) {
+    const databaseError = databaseErrorText(error);
+    if (/\bAJ_CALENDAR_BUSY\b/.test(databaseError)) return Response.json({ error: 'Medarbejderen er optaget i værkstedet på det tidspunkt.', code: 'workshop_conflict' }, { status: 409 });
+    if (/\bAJ_PAIR_BUSY\b/.test(databaseError)) return Response.json({ error: 'En personlig aftale overlapper en værkstedstid. Flyt en af tiderne, og prøv igen.', code: 'pairing_conflict' }, { status: 409 });
     if (error instanceof InvalidCalendarData) return Response.json({ error: error.message }, { status: 400 });
     return Response.json({ error: 'Kalenderen er midlertidigt utilgængelig.' }, { status: 503 });
   }
