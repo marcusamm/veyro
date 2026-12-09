@@ -14,7 +14,7 @@ export interface Booking {
   startAt: string; endAt: string; name: string; email: string; phone: string; registration: string; note: string;
   status: 'confirmed' | 'cancelled'; version: number;
 }
-export interface AjUser { email: string; role: 'operator' | 'owner' | 'staff'; staffId: number | null }
+export interface AjUser { email: string; role: 'operator' | 'owner' | 'admin' | 'staff'; staffId: number | null }
 export interface Slot { startAt: string; staffId: number; staffName: string }
 export interface BookingInput { serviceId: number; staffId: number; startAt: string; name: string; email: string; phone: string; registration: string; note: string }
 export class AjError extends Error { constructor(message: string, public status: 400 | 401 | 403 | 404 | 409 | 429 | 503 = 400) { super(message); } }

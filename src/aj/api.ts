@@ -48,17 +48,34 @@ function origin(c:C){return ajOrigin(c.env,new URL(c.req.url).origin);}
 function cookieName(c:C){return new URL(c.req.url).protocol==='https:'?'__Host-aj_session':'aj_session';}
 const sessionSeconds=12*3600;
 async function identity(c:C,value:string):Promise<AjUser|null>{
-  if(!normalizeEmail(value))return null;
-  const staff=await c.env.DB.prepare('SELECT id,email,role FROM aj_staff WHERE email=? COLLATE NOCASE AND active=1').bind(value).first<{id:number;email:string;role:'owner'|'staff'}>();
-  if(staff)return{email:staff.email,role:staff.role,staffId:staff.id};
-  return parseAdminEmails(c.env).has(value)?{email:value,role:'operator',staffId:null}:null;
+  const address = normalizeEmail(value);
+  if (!address) return null;
+  const access = await c.env.DB.prepare(`
+    SELECT s.id AS staffId, s.role, s.active, a.email AS adminEmail
+    FROM (SELECT ? AS email) AS login
+    LEFT JOIN aj_staff s ON s.email = login.email
+    LEFT JOIN aj_workshop_admins a ON a.email = login.email
+  `).bind(address).first<{staffId:number|null; role:'owner'|'staff'|null; active:number|null; adminEmail:string|null}>();
+  if (access?.active && access.role) {
+    const role = access.role === 'staff' && access.adminEmail ? 'admin' : access.role;
+    return {email: address, role, staffId: access.staffId};
+  }
+  if (parseAdminEmails(c.env).has(address)) return {email: address, role: 'operator', staffId: null};
+  if (access?.adminEmail && access.staffId === null) return {email: address, role: 'admin', staffId: null};
+  return null;
 }
 async function user(c:C):Promise<AjUser|null>{
   const token=getCookie(c,cookieName(c));if(!token||!/^[A-Za-z0-9_-]{43}$/.test(token))return null;
   const row=await c.env.DB.prepare('SELECT email FROM aj_sessions WHERE token_hash=? AND expires_at>?').bind(await sha256Hex(token),nowSec()).first<{email:string}>();
   return row?identity(c,row.email):null;
 }
-async function requireUser(c:C,owner=false):Promise<AjUser>{const u=await user(c);if(!u)throw new AjError('Log ind for at fortsætte.',401);if(owner&&u.role==='staff')throw new AjError('Kun ejeren kan ændre denne indstilling.',403);return u;}
+async function requireUser(c:C,admin=false):Promise<AjUser>{const u=await user(c);if(!u)throw new AjError('Log ind for at fortsætte.',401);if(admin&&u.role==='staff')throw new AjError('Denne indstilling kræver administratoradgang.',403);return u;}
+function managesAccess(u: AjUser): boolean { return u.role === 'owner' || u.role === 'operator'; }
+async function requireAccessManager(c: C): Promise<AjUser> {
+  const u = await requireUser(c);
+  if (!managesAccess(u)) throw new AjError('Kun værkstedets ejer eller Veyros drift kan ændre adgang.', 403);
+  return u;
+}
 function requireCalendar(u:AjUser,staffId:number){if(u.role==='staff'&&u.staffId!==staffId)throw new AjError('Du har kun adgang til din egen kalender.',403);}
 async function authorizedBooking(c:C,bookingId:string){const u=await requireUser(c);const b=await getBooking(c.env.DB,bookingId);if(!b)throw new AjError('Aftalen findes ikke.',404);requireCalendar(u,b.staff_id);return{u,b};}
 
@@ -117,10 +134,20 @@ api.post('/admin/login',async c=>{
 api.post('/admin/verify',async c=>{
   await limited(c,'verify',30,900);const b=await body(c),token=str(b.token,64,true);
   if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new AjError('Login-linket er ugyldigt eller udløbet.',401);
-  const row=await c.env.DB.prepare('UPDATE aj_login_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>? RETURNING email').bind(nowSec(),await sha256Hex(token),nowSec()).first<{email:string}>();
+  const tokenHash = await sha256Hex(token);
+  const row=await c.env.DB.prepare('SELECT email FROM aj_login_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>?').bind(tokenHash,nowSec()).first<{email:string}>();
   const u=row?await identity(c,row.email):null;if(!u)throw new AjError('Login-linket er ugyldigt eller udløbet.',401);
   const raw=randomToken(32);
-  await c.env.DB.prepare('INSERT INTO aj_sessions(token_hash,email,expires_at) VALUES(?,?,?)').bind(await sha256Hex(raw),u.email,nowSec()+sessionSeconds).run();
+  const now = nowSec();
+  // A concurrent verification or role change must not revive a used or revoked link.
+  const [issued] = await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO aj_sessions(token_hash,email,expires_at)
+      SELECT ?,email,? FROM aj_login_tokens WHERE token_hash=? AND used_at IS NULL AND expires_at>?`)
+      .bind(await sha256Hex(raw), now + sessionSeconds, tokenHash, now),
+    c.env.DB.prepare('UPDATE aj_login_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL AND expires_at>?')
+      .bind(now, tokenHash, now),
+  ]);
+  if (!issued?.meta.changes) throw new AjError('Login-linket er ugyldigt eller udløbet.', 401);
   setCookie(c,cookieName(c),raw,{path:'/',secure:new URL(c.req.url).protocol==='https:',httpOnly:true,sameSite:'Strict',maxAge:sessionSeconds});
   return c.json({ok:true,user:u});
 });
@@ -152,7 +179,21 @@ api.get('/admin/data',async c=>{
   const [settings,services,staff,hours,blocks,bookings]=await Promise.all([getSettings(c.env.DB),getServices(c.env.DB),getStaff(c.env.DB),getHours(c.env.DB),getBlocks(c.env.DB,own),listBookings(c.env.DB,own)]);
   const messages=own?[]:(await c.env.DB.prepare('SELECT id,name,email,phone,message,created_at AS createdAt FROM aj_messages ORDER BY created_at DESC LIMIT 200').all()).results;
   const outbox=own?[]:(await c.env.DB.prepare('SELECT id,booking_id AS bookingId,event,recipient_kind AS recipientKind,status,attempts,last_error AS lastError,created_at AS createdAt,sent_at AS sentAt FROM aj_outbox ORDER BY created_at DESC LIMIT 200').all()).results;
-  return c.json({user:u,settings,services,staff:own?staff.filter(s=>s.id===own):staff,hours:own?hours.filter(h=>h.staffId===own):hours,blocks,bookings,messages,outbox,readiness:await readiness(c.env,settings)});
+  const workshopAdmins = managesAccess(u)
+    ? (await c.env.DB.prepare('SELECT email FROM aj_workshop_admins ORDER BY email').all<{email:string}>()).results.map(row => row.email)
+    : undefined;
+  return c.json({user:u,settings,services,staff:own?staff.filter(s=>s.id===own):staff,hours:own?hours.filter(h=>h.staffId===own):hours,blocks,bookings,messages,outbox,workshopAdmins,readiness:await readiness(c.env,settings)});
+});
+api.post('/admin/administrators', async c => {
+  await requireAccessManager(c);
+  const data = await body(c);
+  const address = email(data.email);
+  if (typeof data.active !== 'boolean') throw new AjError('Vælg, om adgangen skal være aktiv.');
+  const sql = data.active
+    ? 'INSERT INTO aj_workshop_admins(email) VALUES(?) ON CONFLICT(email) DO NOTHING'
+    : 'DELETE FROM aj_workshop_admins WHERE email=?';
+  await c.env.DB.prepare(sql).bind(address).run();
+  return c.json({ok: true, email: address, active: data.active});
 });
 api.post('/admin/settings',async c=>{
   await requireUser(c,true);const b=await body(c),current=await getSettings(c.env.DB);
@@ -183,7 +224,7 @@ api.post('/admin/services',async c=>{
   return c.json({ok:true,id:row!.id,service:{id:row!.id,name,description,durationMinutes,active}});
 });
 api.post('/admin/staff',async c=>{
-  const u=await requireUser(c,true),b=await body(c),staffId=b.id?id(b.id):null;
+  const u=await requireAccessManager(c),b=await body(c),staffId=b.id?id(b.id):null;
   const current=staffId?(await getStaff(c.env.DB)).find(s=>s.id===staffId):null;if(staffId&&!current)throw new AjError('Medarbejderen findes ikke.',404);
   const name=b.name===undefined&&current?current.name:str(b.name,100,true);
   const role=b.role===undefined&&current?current.role:b.role;if(role!=='owner'&&role!=='staff')throw new AjError('Vælg ejer eller medarbejder.');
