@@ -1,0 +1,112 @@
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
+import gateway from './worker.ts';
+import { handleCalendar } from './calendar/service.ts';
+
+const origin = 'https://mail.veyro.dk';
+const phone = '24000000';
+const owner = 'owner@aj.example', staff = 'staff@aj.example', admin = 'office@aj.example', stranger = 'other@example.test';
+const sessionName = '__Host-veyro_session';
+const slot = 'a'.repeat(32);
+const date = Math.floor(Date.now()/1000) + 86400;
+const id = '1c104052-50c0-4913-8dc1-9ae6731ea503';
+const listing = `/api/calendar?from=${date}&to=${date + 86400}`;
+const save = '/api/calendar/events';
+const del = `${save}/${id}/delete`;
+const event = {id,title:'Møde',location:'Hal 1',notes:'Husk papirer',start:date,end:date+900,version:0};
+let sql, database, env, upstream;
+
+function statement(query, values = []) {
+  return {
+    bind: (...params) => statement(query,params),
+    first: async () => sql.prepare(query).get(...values) ?? null,
+    all: async () => ({results:sql.prepare(query).all(...values)}),
+    run: async () => ({meta:sql.prepare(query).run(...values)}),
+  };
+}
+function request(path, {user='owner', body, headers={}, method}={}) {
+  return gateway.fetch(new Request(origin+path, {method:method || (body ? 'POST' : 'GET'),
+    headers:{Cookie:`${sessionName}=${user}`, Origin:origin, 'X-CSRF-Token':'secret-'+user, 'Content-Type':'application/json',...headers},
+    ...(body ? {body:JSON.stringify(body)} : {}),
+  }),env);
+}
+beforeEach(() => {
+  sql = new DatabaseSync(':memory:');
+  sql.exec(readFileSync('migrations/0019_aj_booking.sql','utf8'));
+  sql.exec(readFileSync('migrations/0029_aj_workshop_admins.sql','utf8'));
+  sql.exec(readFileSync('webmail/calendar/migrations/0001_webmail_calendar.sql','utf8'));
+  sql.prepare('INSERT INTO aj_staff(id,name,email,role) VALUES(1,?,?,\'owner\'),(2,?,?,\'staff\')').run('Anas',owner,'Milad',staff);
+  sql.prepare('INSERT INTO aj_workshop_admins(email) VALUES(?)').run(admin);
+  sql.exec("UPDATE aj_settings SET workshop_email='office@aj.example',booking_enabled=1; UPDATE aj_services SET duration_minutes=15,active=1 WHERE id=1; INSERT INTO aj_hours(staff_id,weekday,start_minute,end_minute) VALUES(1,1,480,1080),(2,1,480,1080)");
+  // The workshop trigger prevents a double booking; each person receives a separate appointment.
+  const insert = sql.prepare(`INSERT INTO aj_bookings(id,service_id,service_name,staff_id,staff_name,start_at,end_at,local_date,local_weekday,local_start,local_end,
+    name,email,phone,registration,note,manage_token_hash,mutation_id) VALUES(?,1,'Olieskift',?,?,?,?, '2030-04-01',1,600,615, 'Kunde','kunde@example.dk',?,'AA12345','privat besked',?,?)`);
+  for (const [member,name] of [[1,'Anas'],[2,'Milad']]) insert.run('booking-'+member,member,name,date-300,date+600,phone,'hemmelig-'+member,'mutation-'+member);
+  database = {prepare:query=>statement(query)};
+  const verified = {owner,staff,admin,stranger};
+  upstream = vi.fn(async (url, opts) => {
+    expect(url).toBe('https://post.veyro.dk/webmail-api/api/session'); expect(opts.method).toBe('GET');
+    const token = opts.headers.get('Cookie')?.split('=')[1];
+    return verified[token] ? Response.json({email:verified[token],csrfToken:'secret-'+token}) : Response.json({error:'Log ind igen.'},{status:401});
+  });
+  vi.stubGlobal('fetch',upstream);
+  env = {WEBMAIL_ENABLED:'1', VEYRO_MAIL_ORIGIN_TOKEN:'fixture', MAIL_CALENDAR:{fetch:vi.fn(req=>handleCalendar(req,database))}, ASSETS:{fetch:vi.fn(()=>new Response('Kalender'))}};
+});
+afterEach(()=>{ vi.unstubAllGlobals(); sql.close(); });
+
+describe('Veyro calendar',()=>{
+  it('uses the verified mailbox on each request and current AJ grants, with minimal booking details', async()=>{
+    const all = await (await request(listing)).json();
+    expect(all.workshop).toBe(true); expect(all.events).toHaveLength(2); expect(all.truncated).toBe(false);
+    expect(all.events[0]).toMatchObject({source:'aj',title:'Olieskift · Kunde',location:'AJ Auto',end:date+600});
+    expect(JSON.stringify(all)).not.toMatch(/hemmelig|mutation|privat besked|kunde@example|24000000|AA12345/);
+    expect((await (await request(listing,{user:'staff'})).json()).events.map(e=>e.notes)).toEqual(['Milad']);
+    expect((await (await request(listing,{user:'admin'})).json()).events).toHaveLength(2);
+    sql.prepare('DELETE FROM aj_workshop_admins WHERE email=?').run(admin);
+    expect(await (await request(listing,{user:'admin'})).json()).toEqual({workshop:false,truncated:false,events:[]});
+    sql.prepare('INSERT INTO aj_workshop_admins(email) VALUES(?)').run(staff);
+    expect((await (await request(listing,{user:'staff'})).json()).events).toHaveLength(2);
+    sql.prepare('UPDATE aj_staff SET active=0 WHERE email=?').run(staff);
+    expect((await (await request(listing,{user:'staff'})).json()).workshop).toBe(false);
+    sql.exec("UPDATE aj_bookings SET status='cancelled' WHERE staff_id=1");
+    expect((await (await request(listing)).json()).events).toHaveLength(1);
+    const spoof = await request(listing+'&email='+owner,{user:'stranger',headers:{'X-Veyro-Mailbox':owner}});
+    expect(await spoof.json()).toEqual({workshop:false,truncated:false,events:[]}); expect(spoof.headers.get('Cache-Control')).toBe('no-store');
+  });
+  it('persists mailbox-scoped events, supports retry after lost replies and detects conflicting edits',async()=>{
+    expect((await request(save,{body:event})).status).toBe(200);
+    expect((await request(save,{body:event})).status).toBe(200);
+    const personal=(await (await request(listing)).json()).events.filter(e=>e.source==='personal');
+    expect(personal).toEqual([{...event,source:'personal',version:1}]);
+    expect((await request(save,{user:'stranger',body:{...event,version:1}})).status).toBe(409);
+    expect((await request(del,{user:'stranger',body:{version:1}})).status).toBe(200);
+    expect((await request(save,{body:{...event,title:'Ny titel',version:1}})).status).toBe(200);
+    expect((await request(save,{body:{...event,title:'Ny titel',version:1}})).status).toBe(200);
+    expect((await request(save,{body:{...event,title:'Gammel ændring',version:1}})).status).toBe(409);
+    expect((await request(del,{body:{version:1}})).status).toBe(409);
+    expect((await request(del,{body:{version:2}})).status).toBe(200);
+    expect((await request(del,{body:{version:2}})).status).toBe(200);
+    expect((await (await request(listing)).json()).events.filter(e=>e.source==='personal')).toEqual([]);
+  });
+  it('requires hosted session, scoped cookies, origin, CSRF, bounded data and the correct route/method',async()=>{
+    const child = `/u/${slot}`;
+    const scoped = {headers:{Cookie:`${sessionName}=owner; ${sessionName}_${slot}=stranger`}};
+    expect(await (await request(child+listing,scoped)).json()).toMatchObject({workshop:false});
+    expect((await request(child+listing)).status).toBe(401);
+    expect((await request(listing,{user:'expired'})).status).toBe(401);
+    expect((await request(`/e/${slot}`+listing)).status).toBe(404);
+    expect((await request(listing,{method:'HEAD'})).status).toBe(405);
+    expect((await request('/api/calendar?from=0&to=2147483647')).status).toBe(400);
+    expect((await request('/api/calendar?from=0&from=1&to=2')).status).toBe(400);
+    for (const [headers,status] of [[{Origin:'https://other.invalid'},403],[{'X-CSRF-Token':'wrong'},403],[{'Content-Type':'text/plain'},415],[{Cookie:''},401]]) {
+      expect((await request(save,{body:event,headers})).status).toBe(status);
+    }
+    expect((await request(save,{body:{...event,notes:'x'.repeat(26000)}})).status).toBe(413);
+    expect((await request(save,{body:{...event,end:event.start}})).status).toBe(400);
+    expect((await request(save,{body:{...event,id:'aj:booking-1'}})).status).toBe(400);
+    expect((await request(save,{body:{...event,version:-1}})).status).toBe(400);
+    expect((await request(child+'/calendar')).status).toBe(200);
+    env.WEBMAIL_ENABLED='0'; expect((await request(child+'/calendar')).status).toBe(503); expect((await request(listing)).status).toBe(503);
+  });
+});

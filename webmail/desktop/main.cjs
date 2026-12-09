@@ -416,13 +416,15 @@ async function bootstrap(options = {}) {
       if (isMainFrame && code !== -3) { entry.failed = true; entry.status = 'offline'; layout(); publish(); }
     });
     view.webContents.on('render-process-gone', () => { entry.status = 'offline'; layout(); publish(); });
-    view.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-      if (isMainFrame) {
-        const parsed = new URL(url);
-        entry.section = parsed.pathname === '/team' ? (parsed.hash === '#intranet' ? 'intranet' : 'chat') : 'mail';
-        publish();
-      }
-    });
+    function updateSection(url) {
+      const parsed = new URL(url);
+      const path = parsed.pathname.replace(/^\/u\/[0-9a-f]{32}\//, '/');
+      if (path === '/team') entry.section = parsed.hash === '#intranet' ? 'intranet' : 'chat';
+      else entry.section = path === '/calendar' ? 'calendar' : 'mail';
+      publish();
+    }
+    view.webContents.on('did-navigate', (_event, url) => updateSection(url));
+    view.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => { if (isMainFrame) updateSection(url); });
     layout();
     void view.webContents.loadURL(native ? policy.CLIENT_URL : origin).catch(() => {});
     return entry;
@@ -500,12 +502,15 @@ async function bootstrap(options = {}) {
       case 'remove': return removeAccount(payload.id);
       case 'section': {
         const account = accountById(activeId);
-        if (account.kind !== 'veyro' && payload.section !== 'mail') throw new Error('Chat og intranet kræver adgang til en Veyro-firmakonto.');
-        const routes = {mail: '/', chat: '/team#chat', intranet: '/team#intranet'};
-        if (!(payload.section in routes)) throw new Error('Ukendt område.');
+        if (account.kind !== 'veyro' && payload.section !== 'mail') throw new Error('Dette område kræver adgang til en Veyro-firmakonto.');
+        const routes = {mail: '/', calendar: '/calendar', chat: '/team#chat', intranet: '/team#intranet'};
+        if (!Object.hasOwn(routes, payload.section)) throw new Error('Ukendt område.');
         const entry = views.get(activeId);
         entry.section = payload.section;
-        void entry.view.webContents.loadURL(account.kind === 'external' ? policy.CLIENT_URL : `${origin}${routes[payload.section]}`).catch(() => {});
+        const currentURL = entry.view.webContents.getURL();
+        const slot = policy.allowedRemote(currentURL, origin) && /^\/u\/[0-9a-f]{32}(?=\/)/.exec(new URL(currentURL).pathname);
+        const accountPrefix = slot ? slot[0] : '';
+        void entry.view.webContents.loadURL(account.kind === 'external' ? policy.CLIENT_URL : `${origin}${accountPrefix}${routes[payload.section]}`).catch(() => {});
         publish(); return state();
       }
       case 'retry': {

@@ -1,5 +1,6 @@
 """Synthetic login fixtures: no live mailbox, real SQLite and Fernet storage."""
 import json
+import base64
 import os
 from pathlib import Path
 import secrets
@@ -13,6 +14,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 os.environ.setdefault("WEBMAIL_ORIGIN", "https://mail.veyro.dk")
 os.environ.setdefault("WEBMAIL_STAFF", "staff@example.test")
@@ -78,6 +81,56 @@ class RememberedSessionsTest(unittest.TestCase):
         webmail.SESSIONS.clear()
         webmail.KEY = Fernet(Fernet.generate_key())
         webmail.REMEMBERED = persistence.Store(self.db, self.key, clock=lambda: self.now)
+
+    def device(self):
+        private = ec.generate_private_key(ec.SECP256R1())
+        raw = private.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        public = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+        response = self.post("/api/login", dict(email=self.address, password=self.password, devicePublicKey=public))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("Max-Age", response.headers["Set-Cookie"])
+        self.assertFalse(any(value in response.json for value in ("password", "privateKey")))
+        return private, response.json["deviceId"]
+
+    def proof(self, private, identifier):
+        challenge = self.post("/api/login", dict(deviceId=identifier)).json["challenge"]
+        der = private.sign(("Veyro Mail device login v1:" + challenge).encode(), ec.ECDSA(hashes.SHA256()))
+        raw = b"".join(n.to_bytes(32, "big") for n in utils.decode_dss_signature(der))
+        return dict(deviceId=identifier, challenge=challenge, signature=base64.urlsafe_b64encode(raw).decode().rstrip("="))
+
+    def test_device_restores_after_a_year_with_fresh_proof_and_rejects_replay(self):
+        private, identifier = self.device()
+        original = self.sid()
+        self.restart()
+        self.now += 366 * 86400
+        self.store.purge()
+        self.assertEqual(self.get(http=self.replay(identifier)).status_code, 401)
+        self.assertEqual(self.get(http=self.replay(original)).status_code, 401)
+        proof = self.proof(private, identifier)
+        restored = self.post("/api/login", proof)
+        self.assertEqual(restored.status_code, 200)
+        self.assertNotEqual(original, self.sid())
+        self.assertEqual(self.post("/api/login", proof).status_code, 409)
+        self.assertEqual(self.get().json["email"], self.address)
+        stale = self.proof(private, identifier)
+        self.assertEqual(self.post("/api/logout", {}, restored.json["csrfToken"]).status_code, 200)
+        self.assertEqual(self.post("/api/login", stale).status_code, 401)
+        self.assertIsNone(self.store.get_device(identifier))
+
+    def test_device_revocation_and_proof_use_correct_mailbox_and_key(self):
+        private, identifier = self.device()
+        other = ec.generate_private_key(ec.SECP256R1())
+        self.assertEqual(self.post("/api/login", self.proof(other, identifier)).status_code, 401)
+        self.assertIsNotNone(self.store.get_device(identifier))
+        for secret in (self.address, self.password):
+            self.assertNotIn(secret.encode(), self.db.read_bytes())
+        self.versions[self.address] = "d" * 64
+        self.assertEqual(self.post("/api/login", self.proof(private, identifier)).status_code, 401)
+        self.assertIsNone(self.store.get_device(identifier))
+        self.assertEqual(self.get().status_code, 401)
+        private, identifier = self.device()
+        webmail.close_mailbox_sessions(self.address)
+        self.assertEqual(self.post("/api/login", self.proof(private, identifier)).status_code, 401)
 
     def test_opt_in_has_secure_fixed_cookie_and_default_is_ephemeral(self):
         response = self.post("/api/login", dict(email=self.address, password=self.password))

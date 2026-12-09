@@ -106,6 +106,29 @@ actor MailAPI {
         try assertOK(data)
     }
 
+    func calendar(from: Date, to: Date) async throws -> MailboxCalendar {
+        let query = [
+            URLQueryItem(name: "from", value: String(Int(from.timeIntervalSince1970))),
+            URLQueryItem(name: "to", value: String(Int(to.timeIntervalSince1970)))
+        ]
+        let data = try await authenticated(path: "/api/calendar", query: query)
+        return try decode(MailboxCalendar.self, from: data)
+    }
+
+    func saveCalendarEvent(_ event: CalendarEventInput) async throws {
+        let body = try JSONEncoder().encode(event)
+        try assertOK(try await authenticated(path: "/api/calendar/events", body: body))
+    }
+
+    func deleteCalendarEvent(_ event: MailboxEvent) async throws {
+        guard event.source == .personal, let id = UUID(uuidString: event.id) else {
+            throw MailAPIError.invalidItem
+        }
+        let body = try JSONEncoder().encode(["version": event.version])
+        let path = "/api/calendar/events/" + id.uuidString.lowercased() + "/delete"
+        try assertOK(try await authenticated(path: path, body: body))
+    }
+
     func folders() async throws -> [MailFolder] {
         let data = try await authenticated(path: "/api/folders")
         return try decode(FolderResponse.self, from: data).folders

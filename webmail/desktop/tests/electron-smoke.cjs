@@ -231,6 +231,8 @@ async function run() {
   });
   await first.executeJavaScript('document.getElementById("download").click()');
   await until(async () => { try { return (await fs.readFile(downloadPath, 'utf8')) === 'Veyro attachment smoke'; } catch { return false; } }, 'attachment download');
+  await runtime.shellAction('section', {section: 'calendar'});
+  await until(() => first.getURL() === `${origin}/calendar` && runtime.state().section === 'calendar', 'calendar navigation');
   await runtime.shellAction('section', {section: 'chat'});
   await until(() => first.getURL() === `${origin}/team#chat`, 'team navigation');
   await runtime.shellAction('section', {section: 'intranet'});

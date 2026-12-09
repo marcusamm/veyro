@@ -57,6 +57,20 @@ final class MailboxUITests: XCTestCase {
         screenshot.name = "VeyroMail-Indbakke"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        let calendar = app.tabBars.buttons["Kalender"]
+        requireHittable(calendar, in: app)
+        calendar.tap()
+        let booking = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Hjulskift")).firstMatch
+        if !booking.waitForExistence(timeout: 3) || !booking.isHittable {
+            app.swipeUp()
+        }
+        requireHittable(booking, in: app)
+        booking.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "calendar-detail-location").firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["Slet aftale"].exists)
+        app.buttons["Luk"].tap()
+        app.tabBars.buttons["Mail"].tap()
+        requireHittable(row, in: app)
         row.tap()
 
         let fullText = "Har du tid til at se på planen? Vi mødes tirsdag klokken ti."
