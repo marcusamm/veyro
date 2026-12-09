@@ -39,7 +39,7 @@ Hvis en forbrugerklage afvises helt eller delvist, skal værkstedet desuden give
 
 ## Drift og adgang
 
-- Eksisterende `ADMIN_EMAILS` giver Veyros driftsmedarbejdere opsætningsadgang. AJ-brugere og kalendere styres separat i `aj_staff`; Veyros driftspersonale er ikke kundeansatte.
+- Veyros driftsmedarbejdere har opsætningsadgang via `ADMIN_EMAILS`. Mekanikernes login og kalendere ligger i `aj_staff`. Værkstedets ejer og Veyros driftsmedarbejdere kan også tildele og fjerne særskilt administratoradgang i værkstedslogin under **Medarbejdere**. Adresserne ligger i `aj_workshop_admins` og logger ind med det sædvanlige engangslink. En administrator kan håndtere værkstedets aftaler, beskeder og indstillinger. Ejer og drift styrer adgangen.
 - `RESEND_API_KEY` og `EMAIL_FROM` genbruges. Afsenderen er den eksisterende verificerede Veyro-afsender; AJ Autos modtagermail sættes i administrationen og bruges som svaradresse til kundemails.
 - Anbefalet før første rigtige booking: sæt en separat, stabil `AJ_OUTBOX_KEY` med `wrangler secret put AJ_OUTBOX_KEY`. Brug en tilfældig hemmelighed på mindst 32 bytes. Uden den udledes krypteringsnøglen af den eksisterende Resend-hemmelighed. Skift aldrig den anvendte nøgle, mens krypterede, uafsendte beskeder ligger i køen; tøm køen eller migrér krypteringen først. Nøgler må ikke committes.
 - Mailoprettelse og bookingmutation sker i én D1-transaktion. Fejl fra udbyderen bliver synlige i admin og genforsøges af eksisterende cron hvert tiende minut. Køen bruger leveringslås. I sjældne tilfælde, hvor udbyderen accepterer en mail umiddelbart før et Worker-stop, kan en mail blive leveret to gange ved genforsøg.

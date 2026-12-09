@@ -119,13 +119,17 @@ async function reserve(slot, email = 'customer@example.test') {
   return { response, token, booking, before };
 }
 
-async function signIn(email) {
-  const client = new AjClient(stack.base);
+async function requestLogin(client, email) {
   const before = (await mails()).length;
   const requested = await client.send('/api/admin/login', { email });
   expect(requested.status, requested.text).toBe(200);
   const mail = await waitFor(async () => (await mails()).slice(before).find(item => item.to.includes(email)));
-  const token = mailToken(mail);
+  return mailToken(mail);
+}
+
+async function signIn(email) {
+  const client = new AjClient(stack.base);
+  const token = await requestLogin(client, email);
   const verified = await client.send('/api/admin/verify', { token });
   expect(verified.status, verified.text).toBe(200);
   return { client, token };
@@ -526,6 +530,105 @@ describe('AJ Auto individual access and calendar', () => {
     expect((await mechanic.get(firstPath)).status).toBeGreaterThanOrEqual(400);
     expect((await new AjClient(stack.base).get('/api/calendar.ics?token=guess')).status).toBeGreaterThanOrEqual(400);
     expect((await mechanic.send('/api/admin/calendar', { staffId: ownerId })).status).toBe(403);
+  });
+});
+
+describe('AJ Auto workshop administrator logins', () => {
+  const grants = '/api/admin/administrators';
+
+  it('grants independent logins without changing the existing booking calendars or global sessions', async () => {
+    const addresses = ['reception@example.test', 'desk-one@example.test', 'desk-two@example.test'];
+    const { client: owner } = await signIn(ownerEmail);
+    const before = await adminData();
+    expect(before.staff.filter(s => s.active)).toHaveLength(3);
+    expect(before.bookings.length).toBeGreaterThan(0);
+    const publicClient = new AjClient(stack.base);
+    const publicStaff = expectSuccess(await publicClient.read('/api/config')).staff;
+    for (const address of addresses) {
+      expectSuccess(await owner.send(grants, { email: address, active: true }));
+    }
+    expectSuccess(await operator.send(grants, { email: addresses[0].toUpperCase(), active: true }));
+    const current = await adminData();
+    expect(current.workshopAdmins.slice().sort()).toEqual(addresses.slice().sort());
+    expect(current.staff).toEqual(before.staff);
+    expect(current.hours).toEqual(before.hours);
+    expect(current.bookings).toEqual(before.bookings);
+    const publicConfig = expectSuccess(await publicClient.read('/api/config'));
+    expect(publicConfig.staff).toEqual(publicStaff);
+    expect(publicConfig).not.toHaveProperty('workshopAdmins');
+
+    for (const email of addresses) {
+      const { client, token } = await signIn(email);
+      const data = expectSuccess(await client.read('/api/admin/data'));
+      expect(data.user).toMatchObject({ email, role: 'admin', staffId: null });
+      expect(data.workshopAdmins ?? []).toHaveLength(0);
+      expect(data.bookings).toEqual(before.bookings);
+      expectSuccess(await client.send('/api/admin/settings', { bookingEnabled: before.settings.bookingEnabled }));
+      expect([...client.cookies.keys()]).toEqual(['aj_session']);
+      expect((await publicClient.send('/api/admin/verify', { token })).status).toBe(401);
+    }
+    expect(sql("SELECT email FROM sessions WHERE email IN ('reception@example.test','desk-one@example.test','desk-two@example.test')")).toEqual([]);
+
+    const { client: mechanic } = await signIn(colleagueEmail);
+    const { client: administrator } = await signIn(addresses[0]);
+    for (const client of [mechanic, administrator]) {
+      expect((await client.send(grants, { email: 'another@example.test', active: true })).status).toBe(403);
+      expect((await client.send('/api/admin/staff', { id: colleagueId, role: 'owner' })).status).toBe(403);
+    }
+    expect((await publicClient.send(grants, { email: 'another@example.test', active: true })).status).toBe(401);
+    for (const email of addresses) expectSuccess(await operator.send(grants, { email, active: false }));
+  });
+
+  it('lets the operator manage workshop access on the staff page and shows the administrator controls', async () => {
+    const email = 'browser-admin@example.test';
+    const browser = await chromium.launch();
+    try {
+      const openAdmin = async (client) => {
+        const context = await browser.newContext();
+        await context.addCookies([...client.cookies].map(([name, value]) => ({ name, value, url: stack.base })));
+        const page = await context.newPage();
+        await page.goto(stack.base + '/admin');
+        await page.locator('#adm-workspace').waitFor();
+        return page;
+      };
+      const manager = await openAdmin(operator);
+      await manager.locator('[data-panel="staff"]').click();
+      await manager.getByLabel('E-mail til administrator').fill(email);
+      await manager.getByRole('button', { name: 'Giv administratoradgang' }).click();
+      const remove = manager.getByRole('button', { name: 'Fjern administratoradgang for ' + email });
+      await remove.waitFor();
+      const { client } = await signIn(email);
+      const admin = await openAdmin(client);
+      expect(await admin.locator('#adm-identity').innerText()).toContain('Administrator');
+      expect(await admin.locator('[data-panel="staff"]').isVisible()).toBe(false);
+      await admin.locator('[data-panel="settings"]').click();
+      await admin.locator('#adm-settings-form').waitFor();
+      manager.once('dialog', dialog => dialog.accept());
+      await remove.click();
+      await remove.waitFor({ state: 'detached' });
+      expect((await client.read('/api/admin/data')).status).toBe(401);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it('revokes sessions and outstanding login links even if an address is granted access again', async () => {
+    const email = 'revocation@example.test';
+    const invitation = { email, active: true };
+    expectSuccess(await operator.send(grants, invitation));
+    const { client } = await signIn(email);
+    const token = await requestLogin(new AjClient(stack.base), email);
+    expectSuccess(await operator.send(grants, invitation));
+    expect((await client.read('/api/admin/data')).status).toBe(200);
+
+    expectSuccess(await operator.send(grants, { email, active: false }));
+    expect((await client.read('/api/admin/data')).status).toBe(401);
+    expectSuccess(await operator.send(grants, invitation));
+    expect((await client.read('/api/admin/data')).status).toBe(401);
+    expect((await new AjClient(stack.base).send('/api/admin/verify', { token })).status).toBe(401);
+    const renewed = await signIn(email);
+    expect(expectSuccess(await renewed.client.read('/api/admin/session')).user.role).toBe('admin');
+    expectSuccess(await operator.send(grants, { email, active: false }));
   });
 });
 
