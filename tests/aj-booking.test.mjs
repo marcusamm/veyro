@@ -1093,12 +1093,12 @@ describe('AJ Auto browser journeys', () => {
         await page.goto(stack.base + '/admin');
         await page.locator('#adm-login-form').waitFor();
         await screenshot('admin-login');
-        await page.locator('#adm-login-form button[type=submit]').click();
+        await page.getByRole('button',{name:'Send login-link',exact:true}).click();
         await expectFieldError(page.locator('#adm-login-form [name=email]'), 'Skriv din e-mailadresse.');
         expect(postedForms).not.toContain('/api/admin/login');
         const beforeLogin = (await mails()).length;
         await page.locator('#adm-login-form [name=email]').fill(ADMIN_EMAIL);
-        await page.locator('#adm-login-form button[type=submit]').click();
+        await page.getByRole('button',{name:'Send login-link',exact:true}).click();
         const loginMail = await waitFor(async () => (await mails()).slice(beforeLogin).find(item => item.to.includes(ADMIN_EMAIL)));
         // Open the personal link as a fresh page load, as an email client would.
         await page.goto('about:blank');
