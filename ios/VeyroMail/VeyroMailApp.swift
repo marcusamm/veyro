@@ -26,7 +26,7 @@ struct VeyroMailApp: App {
                 case .signedOut:
                     SignInView(store: store)
                 case .signedIn:
-                    MailboxView(store: store)
+                    SignedInTabs(store: store).id(store.email)
                 case .restoreFailed:
                     VStack(spacing: 18) {
                         Image(systemName: "envelope.badge")
@@ -55,6 +55,32 @@ struct VeyroMailApp: App {
             }))
             .preferredColorScheme(theme.scheme)
             .task { await store.restore() }
+        }
+    }
+}
+
+
+private struct SignedInTabs: View {
+    @ObservedObject var store: MailStore
+    @StateObject private var notifications = MailNotifications()
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var watchInbox: Bool {
+        scenePhase == .active && notifications.permission == .authorized
+    }
+
+    var body: some View {
+        TabView {
+            MailboxView(store: store, notifications: notifications)
+                .tabItem { Label("Mail", systemImage: "envelope") }
+            MailCalendarView(store: store)
+                .tabItem { Label("Kalender", systemImage: "calendar") }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await notifications.refresh() }
+        }
+        .task(id: watchInbox) {
+            if watchInbox { await notifications.watch(store) }
         }
     }
 }

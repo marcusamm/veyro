@@ -96,6 +96,18 @@ final class MailStore: ObservableObject {
         }
     }
 
+    func calendar(from: Date, to: Date) async throws -> MailboxCalendar {
+        try await authenticated { try await api.calendar(from: from, to: to) }
+    }
+
+    func saveCalendarEvent(_ event: CalendarEventInput) async throws {
+        try await authenticated { try await api.saveCalendarEvent(event) }
+    }
+
+    func deleteCalendarEvent(_ event: MailboxEvent) async throws {
+        try await authenticated { try await api.deleteCalendarEvent(event) }
+    }
+
     func folders() async throws -> [MailFolder] {
         try await authenticated { try await api.folders() }
     }

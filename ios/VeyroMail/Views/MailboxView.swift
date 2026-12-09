@@ -12,6 +12,7 @@ private struct MailSearch: Equatable {
 
 struct MailboxView: View {
     @ObservedObject var store: MailStore
+    @ObservedObject var notifications: MailNotifications
     @State private var folders: [MailFolder] = []
     @State private var folderID = ""
     @State private var search = ""
@@ -27,15 +28,8 @@ struct MailboxView: View {
     @State private var mutating = Set<MailLocation>()
     @State private var compose: ComposeSeed?
     @State private var notice: String?
-    @StateObject private var notifications = MailNotifications()
     @AppStorage("mail-notification-question-dismissed") private var dismissedNotificationQuestion = false
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-
-    private var notificationInbox: String? {
-        guard scenePhase == .active, notifications.permission == .authorized else { return nil }
-        return folders.first { $0.role == "inbox" }?.id
-    }
 
     private var folder: MailFolder? { folders.first { $0.id == folderID } }
     private var key: MailSearch {
@@ -121,10 +115,6 @@ struct MailboxView: View {
                 }
             }
             .task { if !receivedFolders { await loadFolders() } }
-            .task(id: scenePhase) { if scenePhase == .active { await notifications.refresh() } }
-            .task(id: notificationInbox) {
-                if let inbox = notificationInbox { await notifications.watch(store, inbox: inbox) }
-            }
             .task(id: key) {
                 if displayed != key { await fetch(key, debounce: !key.query.isEmpty) }
             }

@@ -79,6 +79,14 @@ private final class SimulatorMailboxProtocol: URLProtocol, @unchecked Sendable {
         switch (request.httpMethod, url.path) {
         case ("GET", "/api/session"):
             return Reply(json: session)
+        case ("GET", "/api/calendar"):
+            guard let from = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "from" })?.value,
+                  let start = Int(from) else {
+                return Reply(json: ["error": "Vælg en dato."], status: 400)
+            }
+            return Reply(json: ["events": [["id": "aj-test", "title": "Hjulskift", "source": "aj",
+                                            "start": start + 36000, "end": start + 39600, "location": "Lift 2",
+                                            "notes": "", "version": 0]], "workshop": true, "truncated": false])
         case ("GET", "/api/folders"):
             return Reply(json: ["folders": [["id": Self.inbox, "name": "INBOX", "role": "inbox", "unread": 1]]])
         case ("GET", "/api/messages") where url.query == "folder=" + Self.inbox:
