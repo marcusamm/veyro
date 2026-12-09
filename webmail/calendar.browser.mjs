@@ -11,6 +11,12 @@ const workshop = {id:'aj-booking', source:'aj', title:'Hjulskift', location:'AJ 
 const assets = new Set(['calendar.html','calendar.js','calendar.css','theme.css','theme.js','manrope.woff2','favicon.svg','mail.webmanifest','inbox.html','inbox.js','inbox.css','organizer.js','mail-notifications.js','device-login.js']);
 const types = {js:'application/javascript',css:'text/css',html:'text/html',woff2:'font/woff2',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
 
+async function serveAsset(route, name) {
+  if (!assets.has(name)) return route.fulfill({status:404,body:''});
+  const body = await readFile(new URL('./assets/' + name, import.meta.url)).catch(() => null);
+  return route.fulfill(body ? {body, contentType:types[name.split('.').at(-1)]} : {status:404,body:''});
+}
+
 for (const [engine,width] of [[chromium,1280],[webkit,360]]) {
   test('Kalender i ' + engine.name() + ' ved ' + width + ' px', async t => {
     const browser = await engine.launch(engine === chromium && process.env.WEBMAIL_BROWSER ? {channel:process.env.WEBMAIL_BROWSER} : {});
@@ -19,7 +25,7 @@ for (const [engine,width] of [[chromium,1280],[webkit,360]]) {
     page.setDefaultTimeout(7500);
     page.on('dialog', dialog => dialog.accept());
     const errors = [], writes = [], reads = [];
-    let signedIn = true, conflict = false;
+    let signedIn = true, conflict;
     const events = [workshop];
     page.on('pageerror', error => errors.push(error.message));
     await page.clock.setFixedTime(new Date('2027-03-28T06:00:00Z'));
@@ -37,7 +43,11 @@ for (const [engine,width] of [[chromium,1280],[webkit,360]]) {
         assert.equal(req.method(), 'POST');
         assert.equal(req.headers()['x-csrf-token'], 'test-session');
         writes.push(body);
-        if (conflict) { conflict = false; return route.fulfill({status:409,json:{error:'Aftalen er ændret.'}}); }
+        if (conflict) {
+          const json = conflict;
+          conflict = null;
+          return route.fulfill({status:409,json});
+        }
         const index = events.findIndex(event => event.id === body.id);
         if (path.endsWith('/delete')) events.splice(events.findIndex(event => path.endsWith('/' + event.id + '/delete')), 1);
         else if (index < 0) events.push({...body, source:'personal', version:1});
@@ -46,9 +56,7 @@ for (const [engine,width] of [[chromium,1280],[webkit,360]]) {
       }
       if (path.startsWith(slot + 'api/')) return route.fulfill({json:{folders:[],labels:[],slots:[],messages:[]}});
       const name = path === slot + 'calendar' ? 'calendar.html' : path === slot ? 'inbox.html' : path.slice(1);
-      if (!assets.has(name)) return route.fulfill({status:404,body:''});
-      const body = await readFile(new URL('./assets/' + name, import.meta.url)).catch(() => null);
-      return route.fulfill(body ? {body, contentType:types[name.split('.').at(-1)]} : {status:404,body:''});
+      return serveAsset(route, name);
     });
 
     await page.goto(base + slot);
@@ -89,14 +97,24 @@ for (const [engine,width] of [[chromium,1280],[webkit,360]]) {
     assert.equal(writes[1].version,1);
     assert.equal(writes[0].id,writes[1].id);
     await page.getByRole('button',{name:'Rediger Afhent nøgler'}).click();
-    conflict = true;
+    const privateNote = 'Noter til min private aftale';
+    await page.getByLabel('Titel',{exact:true}).fill('Privat kladde');
+    await page.getByLabel('Noter').fill(privateNote);
+    conflict = {code:'workshop_conflict',error:'Der er en værkstedsaftale på dette tidspunkt.'};
+    await page.getByRole('button',{name:'Gem aftale'}).click();
+    await page.getByText('Der er en værkstedsaftale på dette tidspunkt.',{exact:true}).waitFor();
+    assert.ok(await page.getByRole('dialog').isVisible());
+    assert.equal(await page.getByLabel('Titel',{exact:true}).inputValue(),'Privat kladde');
+    assert.equal(await page.getByLabel('Noter').inputValue(),privateNote);
+    assert.equal(await page.getByLabel('Fra',{exact:true}).inputValue(),'2027-03-28T12:15');
+    conflict = {error:'Aftalen er ændret.'};
     await page.getByRole('button',{name:'Gem aftale'}).click();
     await page.getByText(/Tjek den nyeste udgave/).waitFor();
     await page.getByRole('button',{name:'Rediger Afhent nøgler'}).click();
     await page.getByRole('button',{name:'Slet aftale'}).click();
     await page.getByRole('heading',{name:'Afhent nøgler'}).waitFor({state:'detached'});
     assert.equal(events.length,1);
-    assert.equal(writes[3].version,2);
+    assert.equal(writes.at(-1).version,2);
     assert.ok(reads.some(([from,to]) => from === time('2027-02-28T23:00:00Z') && to === time('2027-03-31T22:00:00Z')));
 
     signedIn = false;
@@ -105,6 +123,117 @@ for (const [engine,width] of [[chromium,1280],[webkit,360]]) {
     assert.equal(await page.locator('#events').textContent(),'');
     assert.equal(await page.locator('#identity').textContent(),'');
     assert.equal(await page.locator('#new').isVisible(),false);
+    assert.deepEqual(errors,[]);
+  });
+
+  test('Arbejdskalenderens samtykke og kontoskift i ' + engine.name(), async t => {
+    const browser = await engine.launch(engine === chromium && process.env.WEBMAIL_BROWSER ? {channel:process.env.WEBMAIL_BROWSER} : {});
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport:{width,height:850}});
+    page.setDefaultTimeout(7500);
+    const wrong = 'privat@example.test', work = 'arbejde@example.test';
+    const sessions = new Map([['/',wrong],[slot,work]]);
+    const connections = new Map();
+    const csrf = email => email + '-csrf';
+    const session = email => ({email,csrfToken:csrf(email)});
+    const pair = 'P'.repeat(43), feed = 'https://ajauto-slagelse.dk/api/calendar.ics?token=' + 'S'.repeat(43);
+    const writes = [], errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route(base + '/**', async route => {
+      const req = route.request(), path = new URL(req.url()).pathname;
+      if (path === '/api/browser-accounts') {
+        return route.fulfill({json:{slots:[...sessions.keys()].map(root => root === '/' ? 'default' : root.split('/')[2])}});
+      }
+      const root = path.match(/^\/u\/[0-9a-f]{32}\//)?.[0] || '/';
+      const local = path.slice(root.length);
+      const email = sessions.get(root);
+      if (local === 'api/session') return route.fulfill(email ? {json:session(email)} : {status:401,json:{error:'Log ind igen.'}});
+      if (local === 'api/login') {
+        const account = req.postDataJSON().email;
+        sessions.set(root,account);
+        return route.fulfill({json:session(account)});
+      }
+      if (local === 'api/calendar') return route.fulfill({json:{events:[],workshop:false,truncated:false,connections:connections.get(email) || []}});
+      if (local.startsWith('api/calendar/connections/')) {
+        const action = local.split('/').at(-1);
+        const body = req.postDataJSON();
+        assert.equal(req.method(),'POST');
+        assert.equal(req.headers()['x-csrf-token'],csrf(email));
+        writes.push({action,email,body});
+        if (action === 'pair' && email !== work) return route.fulfill({status:403,json:{error:'Åbn invitationen i den valgte postkasse, eller opret en ny invitation i værkstedet.'}});
+        const kind = action === 'pair' ? 'pairing' : 'subscription';
+        connections.set(email,[{name:'Anas',staffId:1,kind}]);
+        return route.fulfill({json:{ok:true}});
+      }
+      if (local.startsWith('api/')) return route.fulfill({json:{folders:[],labels:[],slots:[],messages:[]}});
+      return serveAsset(route, local === 'calendar' ? 'calendar.html' : local === '' ? 'inbox.html' : local);
+    });
+
+    const confirm = page.getByRole('button',{name:'Bekræft',exact:true});
+    const handoff = (key,value) => base + '/calendar#' + key + '=' + encodeURIComponent(value);
+    const open = async (key,value) => {
+      // Start a real page navigation even if only the handoff fragment would change.
+      await page.goto('about:blank');
+      await page.goto(handoff(key,value));
+    };
+    await open('subscribe',feed);
+    await confirm.waitFor();
+    assert.equal(new URL(page.url()).hash,'');
+    assert.deepEqual(writes,[]);
+    await page.getByRole('button',{name:'Annuller',exact:true}).click();
+    assert.deepEqual(writes,[]);
+    await page.reload();
+    await page.getByRole('button',{name:'Ny aftale'}).waitFor();
+    assert.equal(await confirm.isVisible(),false);
+    await open('subscribe',feed);
+    await confirm.click();
+    await page.getByText('Kalenderabonnementet er tilføjet.',{exact:true}).waitFor();
+    assert.deepEqual(writes,[{action:'subscribe',email:wrong,body:{url:feed}}]);
+
+    await open('pair',pair);
+    await confirm.waitFor();
+    assert.equal(writes.length,1);
+    await confirm.click();
+    await page.getByText(/Åbn invitationen i den valgte postkasse/).waitFor();
+    await page.getByRole('link',{name:'Brug ' + work}).click();
+    await confirm.waitFor();
+    assert.equal(new URL(page.url()).pathname,slot + 'calendar');
+    assert.equal(writes.length,2,'switching accounts must not confirm on behalf of the user');
+    await confirm.click();
+    await page.getByText('Arbejdsmailen er koblet til bookingsystemet.',{exact:true}).waitFor();
+    assert.deepEqual(writes.slice(1),[wrong,work].map(email => ({action:'pair',email,body:{token:pair}})));
+
+    sessions.delete('/');
+    await open('pair',pair);
+    await page.getByRole('link',{name:'Log ind i Veyro Mail'}).waitFor();
+    assert.equal(await confirm.isVisible(),false);
+    const knownAccount = page.getByRole('link',{name:'Brug ' + work});
+    await knownAccount.click();
+    await confirm.waitFor();
+    assert.equal(new URL(page.url()).pathname,slot + 'calendar');
+    assert.equal(writes.length,3);
+    await page.getByRole('button',{name:'Annuller',exact:true}).click();
+
+    await open('pair',pair);
+    await page.getByRole('link',{name:'Log ind i Veyro Mail'}).click();
+    await page.getByRole('link',{name:work,exact:true}).click();
+    await confirm.waitFor();
+    assert.equal(new URL(page.url()).pathname,slot + 'calendar');
+    assert.equal(writes.length,3,'using an existing account at the login screen preserves the pending invitation');
+    await page.getByRole('button',{name:'Annuller',exact:true}).click();
+
+    sessions.clear();
+    await open('pair',pair);
+    await page.getByRole('link',{name:'Log ind i Veyro Mail'}).click();
+    await page.locator('#email').fill(work);
+    await page.locator('#password').fill('lokal-test');
+    await page.locator('#login-submit').click();
+    await confirm.waitFor();
+    assert.equal(new URL(page.url()).pathname,'/calendar');
+    assert.equal(writes.length,3);
+    await confirm.click();
+    await page.getByText('Arbejdsmailen er koblet til bookingsystemet.',{exact:true}).waitFor();
+    assert.deepEqual(writes.at(-1),{action:'pair',email:work,body:{token:pair}});
     assert.deepEqual(errors,[]);
   });
 }

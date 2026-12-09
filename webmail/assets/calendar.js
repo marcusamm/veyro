@@ -31,6 +31,117 @@
   let selected = localDay(new Date()), session, monthData, dayData, loading, saving = false, editor;
   byId('zone').textContent = Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ');
 
+  const handoffKey = 'veyro-workshop-calendar-handoff';
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  let handoff = null, changingConnection = false;
+  function clearHandoff() {
+    handoff = null;
+    try { sessionStorage.removeItem(handoffKey); } catch {}
+    byId('handoff').hidden = true;
+    byId('calendar-accounts').replaceChildren();
+  }
+  if (fragment.has('pair') || fragment.has('subscribe')) {
+    clearHandoff();
+    const kind = fragment.has('pair') ? 'pair' : 'subscribe';
+    const value = fragment.get(kind);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (value && value.length <= 2048) {
+      handoff = {kind, value, expires:Date.now() + 600000};
+      try { sessionStorage.setItem(handoffKey, JSON.stringify(handoff)); } catch {}
+    }
+  } else {
+    try { handoff = JSON.parse(sessionStorage.getItem(handoffKey)); } catch {}
+  }
+  if (!handoff || !['pair','subscribe'].includes(handoff.kind) || typeof handoff.value !== 'string' || !(handoff.expires > Date.now())) clearHandoff();
+
+  function renderConnections() {
+    const section = byId('work-calendars');
+    section.hidden = false;
+    byId('connection-owner').textContent = 'Kalender for ' + session.email;
+    byId('connections').replaceChildren(...(monthData.connections || []).map(connection => {
+      const row = el('li');
+      const paired = connection.kind === 'pairing';
+      row.append(el('span', connection.name + (paired ? ' · Bookinger og optagne tider' : ' · Abonnement')));
+      const remove = el('button', paired ? 'Afbryd' : 'Fjern');
+      remove.type = 'button';
+      remove.onclick = () => {
+        if (confirm(paired ? 'Afbryd forbindelsen? Dine private aftaler vil ikke længere spærre tider hos værkstedet.' : 'Fjern dette kalenderabonnement?')) {
+          void changeConnection('remove', {staffId:connection.staffId, kind:connection.kind}, 'Forbindelsen er fjernet.');
+        }
+      };
+      row.append(remove); return row;
+    }));
+    if (!handoff) return;
+    section.open = true;
+    byId('handoff').hidden = false;
+    byId('handoff-text').textContent = handoff.kind === 'pair'
+      ? 'Vil du se værkstedets bookinger i denne postkasse og lade dine private aftaler spærre tiden på bookingsiden? Kunder ser kun ledige tider.'
+      : 'Vil du vise værkstedets aftaler i denne postkasse som et abonnement?';
+  }
+
+  async function changeConnection(action, body, success, fromHandoff = false) {
+    if (!session || changingConnection) return;
+    const owner = session;
+    changingConnection = true;
+    const status = byId('connection-status');
+    status.textContent = 'Gemmer …';
+    try {
+      await api('calendar/connections/' + action, {body});
+      if (session?.email !== owner.email || session?.csrfToken !== owner.csrfToken) return;
+      if (fromHandoff) clearHandoff();
+      byId('feed-url').value = '';
+      await refresh();
+      if (session?.email === owner.email) status.textContent = success;
+    } catch (error) {
+      if (error.status === 401) { showFailure(error); return; }
+      if (session?.email === owner.email) status.textContent = error.message || 'Forbindelsen kunne ikke gemmes.';
+    } finally { changingConnection = false; }
+  }
+  async function showAccountLinks() {
+    if (!handoff) return;
+    const activeHandoff = handoff;
+    const container = byId('calendar-accounts');
+    const login = el('a', 'Log ind med en anden arbejdsmail');
+    login.href = '/u/' + crypto.randomUUID().replaceAll('-', '') + '/#calendar-login';
+    container.replaceChildren(login);
+    try {
+      const options = {cache:'no-store', credentials:'same-origin', redirect:'error'};
+      const response = await fetch('/api/browser-accounts', options);
+      if (!response.ok) return;
+      const {slots} = await response.json();
+      if (!Array.isArray(slots)) return;
+      for (const id of new Set(slots)) {
+        const path = id === 'default' ? '/' : (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id) ? '/u/' + id + '/' : '');
+        if (!path || path === root) continue;
+        const result = await fetch(path + 'api/session', options);
+        if (!result.ok) continue;
+        const account = await result.json();
+        if (handoff !== activeHandoff) return;
+        if (typeof account.email === 'string' && !account.external) {
+          const link = el('a', 'Brug ' + account.email);
+          link.href = path + 'calendar';
+          container.insertBefore(link, login);
+        }
+      }
+    } catch { /* The separate mailbox login remains available. */ }
+  }
+  byId('subscribe-form').onsubmit = event => {
+    event.preventDefault();
+    void changeConnection('subscribe', {url:byId('feed-url').value.trim()}, 'Kalenderabonnementet er tilføjet.');
+  };
+  byId('confirm-handoff').onclick = () => {
+    if (!handoff) return;
+    if (Date.now() >= handoff.expires) {
+      clearHandoff(); byId('connection-status').textContent = 'Linket er udløbet. Opret et nyt i værkstedets kalender.'; return;
+    }
+    const pair = handoff.kind === 'pair';
+    void changeConnection(handoff.kind, pair ? {token:handoff.value} : {url:handoff.value},
+      pair ? 'Arbejdsmailen er koblet til bookingsystemet.' : 'Kalenderabonnementet er tilføjet.', true);
+  };
+  byId('cancel-handoff').onclick = clearHandoff;
+  byId('login').href = handoff ? root + '#calendar-login' : root;
+  if (handoff) void showAccountLinks();
+
   async function api(path, {body, signal} = {}) {
     const headers = {Accept:'application/json'};
     if (body) {
@@ -55,6 +166,7 @@
     if (!response.ok) {
       const error = new Error(result.error || 'Kalenderen kunne ikke hentes. Prøv igen.');
       error.status = response.status;
+      error.code = result.code;
       throw error;
     }
     return result;
@@ -66,7 +178,9 @@
     saving = false;
     dialog.close();
     form.reset();
-    for (const id of ['events','days','identity','agenda-status','editor-error','month-title','day-title']) byId(id).replaceChildren();
+    byId('work-calendars').hidden = true;
+    byId('feed-url').value = '';
+    for (const id of ['events','days','identity','agenda-status','editor-error','month-title','day-title','connections','connection-owner','connection-status']) byId(id).replaceChildren();
     byId('calendar').hidden = byId('new').hidden = byId('retry').hidden = byId('login').hidden = true;
     byId('status').textContent = '';
   }
@@ -85,6 +199,7 @@
     byId('day-title').textContent = fullDay.format(selected);
     byId('range-warning').hidden = !monthData.truncated;
     byId('workshop-link').hidden = byId('workshop-legend').hidden = !monthData.workshop;
+    renderConnections();
     const days = document.createDocumentFragment();
     for (let padding = 0; padding < (monthStart.getDay() + 6) % 7; padding++) days.append(el('span'));
     for (let date = monthStart; date.getMonth() === selected.getMonth(); date = localDay(date, 1)) {
@@ -193,7 +308,7 @@
     selected = localDay(date);
     dayData = null;
     if (sameMonth && monthData && !monthData.truncated) { render(); return; }
-    monthData = {events:[], workshop:monthData?.workshop || false, truncated:false};
+    monthData = {events:[], connections:monthData?.connections, workshop:monthData?.workshop || false, truncated:false};
     render();
     byId('agenda-status').textContent = 'Henter aftaler …';
     void refresh();
@@ -259,7 +374,7 @@
         if (session?.email === owner) byId('status').textContent = 'Din ændring blev ikke gemt. Åbn aftalen igen, og prøv én gang til.';
         return;
       }
-      if (error.status === 409) {
+      if (error.status === 409 && error.code !== 'workshop_conflict') {
         dialog.close();
         await refresh();
         if (session?.email === owner && session.csrfToken === token) byId('status').textContent = 'Aftalen er blevet ændret. Tjek den nyeste udgave, før du prøver igen.';

@@ -43,6 +43,13 @@ button.primary:hover { background:var(--mail-button-hover) }
 .legend span { display:inline-flex; align-items:center; gap:.4rem }
 #workshop-link { display:inline-block; margin:.6rem .35rem 0; font-size:.8rem }
 .agenda { min-width:0 }
+#work-calendars { padding:.85rem 1rem; margin-bottom:1.25rem; border:1px solid var(--mail-line); border-radius:.6rem; background:var(--mail-panel) }
+#work-calendars summary { cursor:pointer; font-weight:650 }
+#work-calendars p:not(:empty),#work-calendars form,#connections:not(:empty) { margin:.75rem 0 }
+#subscribe-form { max-width:32rem }
+#subscribe-form button { justify-self:start }
+#connections { list-style:none; padding:0 }
+#connections li,#calendar-accounts { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin:.6rem 0 }
 .day-heading { align-items:baseline; flex-wrap:wrap; padding:.5rem 0 1rem; border-bottom:1px solid var(--mail-line) }
 #zone,#status,#agenda-status,#range-warning { color:var(--mail-muted) }
 #zone { font-size:.76rem }

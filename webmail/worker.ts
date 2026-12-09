@@ -1,4 +1,4 @@
-import { calendarListPath, calendarSavePath, calendarDeletePath } from './calendar/routes';
+import { calendarListPath, calendarSavePath, calendarDeletePath, calendarConnectionWrites } from './calendar/routes';
 import { desktopRelease, installerPlatforms } from './desktop_downloads';
 import { unavailablePage } from './view';
 import { aiRoute } from './ai_gateway';
@@ -434,7 +434,7 @@ async function serveWebmail(req: Request, env: Env, url: URL, read: boolean): Pr
   }
   const assistant = await aiRoute(req, env, url, account);
   if (assistant) return assistant;
-  const calendarWrite = path === calendarSavePath || calendarDeletePath.test(path);
+  const calendarWrite = path === calendarSavePath || calendarDeletePath.test(path) || calendarConnectionWrites.has(path);
   const isReadApi = path === calendarListPath || readApi.test(path) || organizerReads.has(path) || adminReads.has(path) || teamRead.test(path);
   const isWriteApi = calendarWrite || writeApi.has(path) || organizerWrites.has(path) || cancelScheduled.test(path) || messageWrite.test(path) || teamWrite.test(path);
   if (scoped && !browserPages.has(path) && !isReadApi && !isWriteApi) return localResponse(req, 'Siden findes ikke.', 404);

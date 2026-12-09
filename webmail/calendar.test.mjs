@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
@@ -23,6 +24,11 @@ function statement(query, values = []) {
     first: async () => sql.prepare(query).get(...values) ?? null,
     all: async () => ({results:sql.prepare(query).all(...values)}),
     run: async () => ({meta:sql.prepare(query).run(...values)}),
+    batchItem: () => {
+      const stmt = sql.prepare(query);
+      if (stmt.columns().length) return {results:stmt.all(...values),meta:{changes:0}};
+      return {results:[],meta:stmt.run(...values)};
+    },
   };
 }
 function request(path, {user='owner', body, headers={}, method}={}) {
@@ -36,6 +42,8 @@ beforeEach(() => {
   sql.exec(readFileSync('migrations/0019_aj_booking.sql','utf8'));
   sql.exec(readFileSync('migrations/0029_aj_workshop_admins.sql','utf8'));
   sql.exec(readFileSync('webmail/calendar/migrations/0001_webmail_calendar.sql','utf8'));
+  sql.exec(readFileSync('migrations/0030_aj_calendar_connections.sql','utf8'));
+  sql.exec(readFileSync('migrations/0031_aj_calendar_busy_times.sql','utf8'));
   sql.prepare('INSERT INTO aj_staff(id,name,email,role) VALUES(1,?,?,\'owner\'),(2,?,?,\'staff\')').run('Anas',owner,'Milad',staff);
   sql.prepare('INSERT INTO aj_workshop_admins(email) VALUES(?)').run(admin);
   sql.exec("UPDATE aj_settings SET workshop_email='office@aj.example',booking_enabled=1; UPDATE aj_services SET duration_minutes=15,active=1 WHERE id=1; INSERT INTO aj_hours(staff_id,weekday,start_minute,end_minute) VALUES(1,1,480,1080),(2,1,480,1080)");
@@ -43,7 +51,11 @@ beforeEach(() => {
   const insert = sql.prepare(`INSERT INTO aj_bookings(id,service_id,service_name,staff_id,staff_name,start_at,end_at,local_date,local_weekday,local_start,local_end,
     name,email,phone,registration,note,manage_token_hash,mutation_id) VALUES(?,1,'Olieskift',?,?,?,?, '2030-04-01',1,600,615, 'Kunde','kunde@example.dk',?,'AA12345','privat besked',?,?)`);
   for (const [member,name] of [[1,'Anas'],[2,'Milad']]) insert.run('booking-'+member,member,name,date-300,date+600,phone,'hemmelig-'+member,'mutation-'+member);
-  database = {prepare:query=>statement(query)};
+  database = {prepare:query=>statement(query),batch:async statements=>{
+    sql.exec('BEGIN');
+    try {const results=statements.map(stmt=>stmt.batchItem()); sql.exec('COMMIT'); return results;}
+    catch (error) { sql.exec('ROLLBACK'); throw error; }
+  }};
   const verified = {owner,staff,admin,stranger};
   upstream = vi.fn(async (url, opts) => {
     expect(url).toBe('https://post.veyro.dk/webmail-api/api/session'); expect(opts.method).toBe('GET');
@@ -64,7 +76,7 @@ describe('Veyro calendar',()=>{
     expect((await (await request(listing,{user:'staff'})).json()).events.map(e=>e.notes)).toEqual(['Milad']);
     expect((await (await request(listing,{user:'admin'})).json()).events).toHaveLength(2);
     sql.prepare('DELETE FROM aj_workshop_admins WHERE email=?').run(admin);
-    expect(await (await request(listing,{user:'admin'})).json()).toEqual({workshop:false,truncated:false,events:[]});
+    expect(await (await request(listing,{user:'admin'})).json()).toEqual({workshop:false,connections:[],truncated:false,events:[]});
     sql.prepare('INSERT INTO aj_workshop_admins(email) VALUES(?)').run(staff);
     expect((await (await request(listing,{user:'staff'})).json()).events).toHaveLength(2);
     sql.prepare('UPDATE aj_staff SET active=0 WHERE email=?').run(staff);
@@ -72,7 +84,7 @@ describe('Veyro calendar',()=>{
     sql.exec("UPDATE aj_bookings SET status='cancelled' WHERE staff_id=1");
     expect((await (await request(listing)).json()).events).toHaveLength(1);
     const spoof = await request(listing+'&email='+owner,{user:'stranger',headers:{'X-Veyro-Mailbox':owner}});
-    expect(await spoof.json()).toEqual({workshop:false,truncated:false,events:[]}); expect(spoof.headers.get('Cache-Control')).toBe('no-store');
+    expect(await spoof.json()).toEqual({workshop:false,connections:[],truncated:false,events:[]}); expect(spoof.headers.get('Cache-Control')).toBe('no-store');
   });
   it('persists mailbox-scoped events, supports retry after lost replies and detects conflicting edits',async()=>{
     expect((await request(save,{body:event})).status).toBe(200);
@@ -108,5 +120,81 @@ describe('Veyro calendar',()=>{
     expect((await request(save,{body:{...event,version:-1}})).status).toBe(400);
     expect((await request(child+'/calendar')).status).toBe(200);
     env.WEBMAIL_ENABLED='0'; expect((await request(child+'/calendar')).status).toBe(503); expect((await request(listing)).status).toBe(503);
+  });
+});
+
+const connectPath = '/api/calendar/connections/';
+const hash = text => createHash('sha256').update(text).digest('hex');
+const feedKey = 'a'.repeat(43), pairingKey = 'b'.repeat(43);
+const feed = `https://ajauto-slagelse.dk/api/calendar.ics?token=${feedKey}`;
+function connection(action, body, user = 'stranger') {
+  return request(connectPath + action, {user,body});
+}
+function invite(staffId=2, mailbox=stranger, token=pairingKey, expires=300) {
+  sql.prepare('INSERT OR REPLACE INTO aj_calendar_pairing_tickets(staff_id,mailbox,token_hash,expires_at) VALUES(?,?,?,unixepoch()+?)')
+    .run(staffId,mailbox,hash(token),expires);
+}
+describe('workshop connections', () => {
+  it('shows the chosen personal workshop calendar for a shared administrator account', async () => {
+    sql.prepare('UPDATE aj_staff SET calendar_token_hash=? WHERE id=2').run(hash(feedKey));
+    expect((await connection('subscribe', {url:feed}, 'admin')).status).toBe(200);
+    const agenda = await (await request(listing, {user:'admin'})).json();
+    expect(agenda.events.map(event => event.notes)).toEqual(['Milad']);
+  });
+  it('accepts only exact original AJ feed URLs, detects changes and rotation, and never grants busy-time access from a feed', async () => {
+    sql.prepare('UPDATE aj_staff SET calendar_token_hash=? WHERE id=2').run(hash(feedKey));
+    for (const bad of [feed.replace('.dk/', '.dk.example/'),feed.replace('https://','http://'),feed+'&x=1',feed+'#extra',feed.replace('//aj','//secret@aj'),feed.replace('/api/','/admin/')]) {
+      expect((await connection('subscribe',{url:bad})).status).toBe(400);
+    }
+    expect((await connection('subscribe',{url:feed})).status).toBe(200);
+    expect((await connection('subscribe',{url:feed})).status).toBe(200);
+    const agenda = async user => (await request(listing,{user})).json();
+    expect((await agenda('stranger')).events.map(row=>row.notes)).toEqual(['Milad']);
+    expect((await agenda('stranger')).connections).toEqual([{kind:'subscription',name:'Milad',staffId:2}]);
+    expect((await agenda('staff')).connections).toEqual([]);
+    expect((await connection('subscribe',{url:feed},'staff')).status).toBe(200);
+    expect((await agenda('staff')).events).toHaveLength(1);
+    expect((await connection('pair',{token:feedKey})).status).toBe(403);
+    expect((await request(save,{user:'stranger',body:event})).status).toBe(200);
+    expect(sql.prepare('SELECT * FROM aj_staff_private_busy').all()).toEqual([]);
+    sql.prepare('UPDATE aj_bookings SET start_at=start_at+900, end_at=end_at+900 WHERE staff_id=2').run();
+    expect((await agenda('stranger')).events.find(row=>row.source==='aj').start).toBe(date+600);
+    sql.prepare("UPDATE aj_bookings SET status='cancelled' WHERE staff_id=2").run();
+    expect((await agenda('stranger')).events.filter(row=>row.source==='aj')).toEqual([]);
+    sql.prepare('UPDATE aj_staff SET calendar_token_hash=? WHERE id=2').run(hash('another-key'));
+    expect((await agenda('stranger')).connections).toEqual([]);
+    expect((await connection('subscribe',{url:feed})).status).toBe(404);
+  });
+  it('redeems a workshop invite only for the named mailbox, preserves it on conflicts, and blocks overlapping writes until disconnected', async () => {
+    invite(2,stranger,pairingKey,-1);
+    expect((await connection('pair',{token:pairingKey})).status).toBe(403);
+    invite();
+    expect((await connection('pair',{token:pairingKey},'admin')).status).toBe(403);
+    expect((await request(save,{user:'stranger',body:event})).status).toBe(200);
+    const conflict = await connection('pair',{token:pairingKey});
+    expect(conflict.status).toBe(409); expect((await conflict.json()).code).toBe('pairing_conflict');
+    expect((await request(del,{user:'stranger',body:{version:1}})).status).toBe(200);
+    expect((await connection('pair',{token:pairingKey})).status).toBe(200);
+    expect((await connection('pair',{token:pairingKey})).status).toBe(200);
+    expect(sql.prepare('SELECT * FROM aj_calendar_pairing_tickets').all()).toEqual([]);
+    expect((await (await request(listing,{user:'stranger'})).json()).connections).toEqual([{staffId:2,name:'Milad',kind:'pairing'}]);
+    const overlapping = await request(save,{user:'stranger',body:event});
+    expect(overlapping.status).toBe(409); expect((await overlapping.json()).code).toBe('workshop_conflict');
+    expect((await connection('remove',{kind:'pairing',staffId:2},'admin')).status).toBe(200);
+    expect(sql.prepare('SELECT count(*) n FROM aj_calendar_links').get().n).toBe(1);
+    expect((await connection('remove',{kind:'pairing',staffId:2})).status).toBe(200);
+    expect((await connection('pair',{token:pairingKey})).status).toBe(403);
+    expect((await request(save,{user:'stranger',body:event})).status).toBe(200);
+  });
+  it('never silently reassigns staff and mailboxes, revokes links on staff identity change and enforces the active account and CSRF', async () => {
+    invite(); await connection('pair',{token:pairingKey});
+    const replacement = 'c'.repeat(43);
+    invite(1,stranger,replacement); expect((await connection('pair',{token:replacement})).status).toBe(409);
+    invite(2,admin,replacement); expect((await connection('pair',{token:replacement},'admin')).status).toBe(409);
+    expect((await request(connectPath+'pair',{user:'admin',body:{token:replacement},headers:{'X-CSRF-Token':'wrong'}})).status).toBe(403);
+    expect((await request(`/e/${slot}`+connectPath+'pair',{body:{token:replacement}})).status).toBe(404);
+    sql.prepare('UPDATE aj_staff SET email=? WHERE id=2').run('new-mechanic@aj.example');
+    expect(sql.prepare('SELECT count(*) n FROM aj_calendar_links').get().n).toBe(0);
+    expect((await connection('pair',{token:replacement},'admin')).status).toBe(403);
   });
 });

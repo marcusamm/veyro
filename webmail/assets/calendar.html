@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#20211f">
   <title>Kalender · Veyro Mail</title>
   <link rel="icon" href="/favicon.svg">
@@ -24,7 +25,23 @@
     <header class="page-heading"><h1>Kalender</h1><button id="new" class="primary" type="button" hidden>+ Ny aftale</button></header>
     <p id="status" role="status">Henter kalenderen …</p>
     <a id="login" href="./" hidden>Log ind i Veyro Mail</a>
+    <div id="calendar-accounts"></div>
     <button id="retry" type="button" hidden>Prøv igen</button>
+    <details id="work-calendars" hidden>
+      <summary>Arbejdskalendere</summary>
+      <p id="connection-owner"></p>
+      <div id="handoff" hidden>
+        <p id="handoff-text"></p>
+        <button id="confirm-handoff" class="primary" type="button">Bekræft</button>
+        <button id="cancel-handoff" type="button">Annuller</button>
+      </div>
+      <form id="subscribe-form">
+        <label>Kalenderlink fra AJ Auto<input id="feed-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" required></label>
+        <button>Tilføj abonnement</button>
+      </form>
+      <ul id="connections"></ul>
+      <p role="status" id="connection-status"></p>
+    </details>
     <div id="calendar" hidden>
       <section class="month" aria-labelledby="month-title">
         <header class="month-heading">

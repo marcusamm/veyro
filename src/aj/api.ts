@@ -126,7 +126,8 @@ api.post('/admin/login',async c=>{
   await limited(c,'login-email',6,900,address);
   const u=await identity(c,address);let devLink:string|undefined;
   if(u){
-    const token=randomToken(32),link=`${origin(c)}/admin#token=${token}`;
+    const token=randomToken(32);
+    const link=`${origin(c)}/admin#token=${token}${b.view==='calendar'?'&view=calendar':''}`;
     await c.env.DB.prepare('INSERT INTO aj_login_tokens(token_hash,email,expires_at) VALUES(?,?,?)').bind(await sha256Hex(token),address,nowSec()+900).run();
     if(c.env.RESEND_API_KEY){
       // Do not reveal account membership or provider status in the HTTP response.
@@ -271,6 +272,43 @@ api.post('/admin/calendar',async c=>{
   if(!(await getStaff(c.env.DB)).some(s=>s.id===staffId&&s.active))throw new AjError('Vælg en aktiv medarbejder.');
   const token=randomToken(32);await c.env.DB.prepare('UPDATE aj_staff SET calendar_token_hash=? WHERE id=?').bind(await sha256Hex(token),staffId).run();
   return c.json({ok:true,url:`${origin(c)}/api/calendar.ics?token=${token}`,message:'Kalenderen viser aftaler. Ændringer foretages i bookingsystemet. Det tidligere kalenderlink er nu ugyldigt.'});
+});
+api.get('/admin/calendar/connection', async c => {
+  const u = await requireUser(c);
+  const staffId = id(c.req.query('staffId'));
+  requireCalendar(u, staffId);
+  const [linked, invited] = await c.env.DB.batch<{mailbox:string}>([
+    c.env.DB.prepare('SELECT mailbox FROM aj_calendar_links WHERE staff_id=?').bind(staffId),
+    c.env.DB.prepare('SELECT mailbox FROM aj_calendar_pairing_tickets WHERE staff_id=? AND expires_at>?').bind(staffId, nowSec()),
+  ]);
+  return c.json({linked:linked?.results[0]?.mailbox ?? null, invited:invited?.results[0]?.mailbox ?? null});
+});
+api.post('/admin/calendar/pair', async c => {
+  const u = await requireUser(c);
+  const values = await body(c);
+  const staffId = id(values.staffId);
+  requireCalendar(u, staffId);
+  const mailbox = email(values.mailbox);
+  await limited(c, 'calendar-pair', 20, 600, u.email);
+  const token = randomToken(32);
+  const result = await c.env.DB.prepare(`
+    INSERT INTO aj_calendar_pairing_tickets (staff_id, mailbox, token_hash, expires_at)
+    SELECT id, ?, ?, ? FROM aj_staff WHERE id = ? AND active = 1
+    ON CONFLICT(staff_id) DO UPDATE SET mailbox=excluded.mailbox,
+      token_hash=excluded.token_hash, expires_at=excluded.expires_at
+  `).bind(mailbox, await sha256Hex(token), nowSec() + 600, staffId).run();
+  if (!result.meta.changes) throw new AjError('Vælg en aktiv medarbejder.');
+  return c.json({token}, 201);
+});
+api.post('/admin/calendar/disconnect', async c => {
+  const u = await requireUser(c);
+  const staffId = id((await body(c)).staffId);
+  requireCalendar(u, staffId);
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM aj_calendar_pairing_tickets WHERE staff_id=?').bind(staffId),
+    c.env.DB.prepare('DELETE FROM aj_calendar_links WHERE staff_id=?').bind(staffId),
+  ]);
+  return c.json({ok:true});
 });
 api.get('/calendar.ics',async c=>{
   const token=c.req.query('token')||'';if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new AjError('Kalenderlinket er ugyldigt.',404);
