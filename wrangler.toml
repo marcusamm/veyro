@@ -70,6 +70,7 @@ crons = ["17 3 * * *", "*/10 * * * *"]
 # sættes med `npx wrangler secret put NAVN` – aldrig her.
 [vars]
 APP_URL = "https://kunde.veyro.dk"
+AJ_TEST_DRIVES_ENABLED = "true"
 PRICE_STARTER = "price_1URpraAjYluIQ8PhsKsFnLsj"
 PRICE_BUSINESS = "price_1URprgAjYluIQ8PhsiV8ne5Y"
 PRICE_PREMIUM = "price_1URpsIAjYluIQ8PhmsDKXI61"
