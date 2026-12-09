@@ -9,6 +9,7 @@ export const AJ_FIRST_START = '15. december 2025';
 export const AJ_ADDRESS = 'Sorøvej 5, kl., 4200 Slagelse';
 export const AJ_PHONE = '60 64 41 43';
 export const AJ_TELEPHONE = 'tel:+4560644143';
+export const AJ_TEST_DRIVE_SENDER = 'kontakt@ajauto-slagelse.dk';
 export const AJ_EMAIL = 'ajauto4200@gmail.com';
 export const AJ_CVR_URL = 'https://datacvr.virk.dk/enhed/virksomhed/' + AJ_CVR;
 export const AJ_DIRECTIONS = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(AJ_ADDRESS);

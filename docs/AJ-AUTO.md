@@ -72,4 +72,4 @@ Rollback: vælg forrige Worker-deployment. De nye `aj_*`-tabeller kan blive ligg
 
 ### Køresedler
 
-Kør migration `0032_aj_test_drives.sql`, og verificér værkstedets afsenderdomæne i Resend til `Anas@AJAUTO-Slagelse.dk`. Aktivér derefter køresedler i det ønskede Worker-miljø ved at sætte `AJ_TEST_DRIVES_ENABLED` til `true`. Hvert miljø aktiveres særskilt. Uden aktivering er menupunktet skjult, og kundelinks og API svarer med 404.
+Kør migration `0032_aj_test_drives.sql`, og verificér værkstedets afsenderdomæne i Resend til `kontakt@ajauto-slagelse.dk`. Aktivér derefter køresedler i det ønskede Worker-miljø ved at sætte `AJ_TEST_DRIVES_ENABLED` til `true`. Hvert miljø aktiveres særskilt. Uden aktivering er menupunktet skjult, og kundelinks og API svarer med 404.

@@ -1,4 +1,4 @@
-import { AJ_ADDRESS, AJ_CVR, AJ_PHONE } from './business';
+import { AJ_ADDRESS, AJ_CVR, AJ_PHONE, AJ_TEST_DRIVE_SENDER } from './business';
 
 // This code runs within the existing workshop admin script and uses its API and session.
 export const testDriveAdminJs = String.raw`
@@ -113,7 +113,7 @@ export const testDriveAdminJs = String.raw`
             view.innerHTML = '<div class="adm-actions">' + button('Til oversigten','list') + '</div>' + printDetails(r) +
                 (delivered ? '<p class="adm-note" role="status">Mailen til <strong>' + esc(delivered.recipient) + '</strong> blev accepteret til afsendelse ' + esc(stamp(delivered.acceptedAt)) + '.</p>' : '') +
                 (url && !delivered ? '<form data-drive-send class="adm-form adm-card"><h3>Send køreseddel</h3><label>Kundens e-mailadresse<input name="recipient" type="email" autocomplete="off" autocapitalize="none" maxlength="254" required></label>' +
-                    '<p class="adm-hint">Kunden får sit personlige engangslink fra Anas@AJAUTO-Slagelse.dk.</p><div><button class="adm-button" type="submit">Send til kunden</button></div></form>' : '') +
+                    '<p class="adm-hint">Kunden får sit personlige engangslink fra ${AJ_TEST_DRIVE_SENDER}.</p><div><button class="adm-button" type="submit">Send til kunden</button></div></form>' : '') +
                 (url ? '<div class="adm-form adm-card"><label>Personligt engangslink<input data-drive-url readonly value="' + esc(url) + '"></label><div>' + button('Kopiér link','copy') + '</div></div>' : '') +
                 (pending && !url ? '<p class="adm-hint">Skal kunden have et nyt link, kan du udstede et her. Det lukker det tidligere link.</p>' : '') +
                 '<div class="adm-actions">' + (canPrint ? button('Udskriv udfyldningsgrundlag','print') : '') +

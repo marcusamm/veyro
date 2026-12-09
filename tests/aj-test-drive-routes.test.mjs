@@ -99,8 +99,8 @@ it('uses the workshop session, sends one invitation and returns the completed fo
   const invitations = (await mailLog()).filter(entry => entry.to.includes(recipient));
   expect(invitations).toHaveLength(1);
   expect(invitations[0]).not.toHaveProperty('html');
-  expect(invitations[0].from.toLowerCase()).toContain('anas@ajauto-slagelse.dk');
-  expect(invitations[0].reply_to.toLowerCase()).toBe('anas@ajauto-slagelse.dk');
+  expect(invitations[0].from).toBe('AJ AUTO <kontakt@ajauto-slagelse.dk>');
+  expect(invitations[0].reply_to).toBe('kontakt@ajauto-slagelse.dk');
   const customerLink = linkInMail(invitations[0], '/koereseddel');
   expect(new URLSearchParams(customerLink.hash.slice(1)).get('t')).toBe(token);
 
