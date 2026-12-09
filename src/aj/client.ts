@@ -1,3 +1,4 @@
+import { AJ_ADDRESS } from './business';
 import { bookingTimingNote } from './types';
 
 export const js = String.raw`
@@ -311,14 +312,14 @@ export const js = String.raw`
                 return;
             }
             const v = key => esc(state.details[key] || '');
-            render('<h2>Dine oplysninger</h2><p class="booking-context">' + esc(state.service.name) + ' · ' + esc(dateText(state.slot.startAt)) + ' kl. ' + esc(timeText(state.slot.startAt)) + '</p><form id="details-form"><label>Navn<input name="name" autocomplete="name" required maxlength="100" value="' + v('name') + '"></label><div class="form-grid"><label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254" value="' + v('email') + '"></label><label>Telefon<input name="phone" type="tel" autocomplete="tel" required maxlength="30" minlength="6" value="' + v('phone') + '"></label></div><label>Nummerplade <span class="fineprint">Valgfrit</span><input name="registration" autocomplete="off" maxlength="15" value="' + v('registration') + '"></label><label>Bemærkning <span class="fineprint">Valgfrit. Undlad følsomme oplysninger.</span><textarea name="note" rows="3" maxlength="1000">' + v('note') + '</textarea></label><p class="fineprint">Vi bruger oplysningerne til din aftale. <a href="/kontakt#personoplysninger" target="_blank" rel="noopener">Læs om personoplysninger</a>.</p><div class="booking-controls"><button class="back-button" type="button" id="back-time">Tilbage</button><button class="button" type="submit">Gennemse aftalen</button></div></form>', 2);
+            render('<h2>Dine oplysninger</h2><p class="booking-context">' + esc(state.service.name) + ' · ' + esc(dateText(state.slot.startAt)) + ' kl. ' + esc(timeText(state.slot.startAt)) + '</p><form id="details-form"><label>Navn<input name="name" autocomplete="name" required maxlength="100" value="' + v('name') + '"></label><div class="form-grid"><label>E-mail<input name="email" type="email" autocomplete="email" required maxlength="254" value="' + v('email') + '"></label><label>Telefon<input name="phone" type="tel" autocomplete="tel" required maxlength="30" minlength="6" value="' + v('phone') + '"></label></div><label>Nummerplade <span class="fineprint">Valgfrit</span><input name="registration" autocomplete="off" maxlength="15" value="' + v('registration') + '"></label><label>Bemærkning <span class="fineprint">Valgfrit. Undlad følsomme oplysninger.</span><textarea name="note" rows="3" maxlength="1000">' + v('note') + '</textarea></label><p class="fineprint">Vi bruger oplysningerne til din aftale. <a href="/privatlivspolitik" target="_blank" rel="noopener">Læs om personoplysninger</a>.</p><div class="booking-controls"><button class="back-button" type="button" id="back-time">Tilbage</button><button class="button" type="submit">Gennemse aftalen</button></div></form>', 2);
             $('#back-time').onclick = () => { state.details = Object.fromEntries(new FormData($('#details-form'))); chooseTime(); };
             $('#details-form').onsubmit = event => { event.preventDefault(); if (!event.currentTarget.reportValidity())
                 return; state.details = Object.fromEntries(new FormData(event.currentTarget)); review(); };
         }
         function review() {
             const b = { ...state.details, ...state.slot, serviceName: state.service.name, durationMinutes: state.service.durationMinutes };
-            render('<h2>Din aftale</h2><p class="booking-context">Se oplysningerne igennem, før du bekræfter tiden.</p>' + summary(b) + '<p class="fineprint">Prisen aftales med AJ Auto. Du får et personligt link til at flytte eller aflyse.</p><p class="form-status" role="status"></p><div class="booking-controls"><button class="back-button" type="button" id="back-details">Ret oplysninger</button><button class="button" type="button" id="confirm-booking">Bekræft tid</button></div>', 3);
+            render('<h2>Din aftale</h2><p class="booking-context">Se oplysningerne igennem, før du bekræfter tiden.</p>' + summary(b) + '<p class="fineprint">Du reserverer en tid. Arbejdets omfang og pris aftales med AJ Auto. Du får et personligt link til at flytte eller aflyse tiden. <a href="/bookingvilkaar" target="_blank" rel="noopener">Læs bookingvilkårene</a>.</p><p class="form-status" role="status"></p><div class="booking-controls"><button class="back-button" type="button" id="back-details">Ret oplysninger</button><button class="button" type="button" id="confirm-booking">Bekræft tid</button></div>', 3);
             $('#back-details').onclick = details;
             $('#confirm-booking').onclick = async () => {
                 const release = lock(bookingRoot);
@@ -328,7 +329,7 @@ export const js = String.raw`
                     viewVersion++;
                     steps(false);
                     pageTitle('Din aftale');
-                    bookingRoot.innerHTML = '<h2>Din tid er booket</h2><p>Vi ses på Sorøvej 5kl, Slagelse.</p>' + summary(result.booking || b) + '<p class="form-status" role="status">' + esc(mailStatus(result.notificationStatus, 'Aftalen er gemt.', result.notifications)) + '</p>' + (result.manageUrl ? '<a class="saved-link" href="' + esc(result.manageUrl) + '">Se, flyt eller aflys aftalen</a><p class="fineprint">Linket er personligt. Gem det, og del det ikke med andre.</p>' : '');
+                    bookingRoot.innerHTML = '<h2>Din tid er booket</h2><p>Vi ses på ${AJ_ADDRESS}.</p>' + summary(result.booking || b) + '<p class="form-status" role="status">' + esc(mailStatus(result.notificationStatus, 'Aftalen er gemt.', result.notifications)) + '</p>' + (result.manageUrl ? '<a class="saved-link" href="' + esc(result.manageUrl) + '">Se, flyt eller aflys aftalen</a><p class="fineprint">Linket er personligt. Gem det, og del det ikke med andre.</p>' : '');
                     focusHeading(bookingRoot);
                 }
                 catch (error) {
