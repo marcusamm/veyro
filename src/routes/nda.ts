@@ -1,3 +1,4 @@
+import { nativeSignedPdf, nativeWidget } from '../lib/agreement-native-evidence';
 // Kundens fortrolighedsaftaler (/konto/nda). Kræver login og en kundekonto (sat af account.ts).
 // Kunden ser kun sin egen virksomheds aftaler: alle opslag sker med kundens id.
 import { Hono, type Context } from 'hono';
@@ -148,6 +149,7 @@ async function detail(
       events,
       conf: confidentialityEnd(n),
       canDelete,
+      native: await nativeWidget(c.env.DB,'nda',ver.id,ver.content_hash,'customer',c.get('session')!.idHash,customer.email,c.req.query('signatur')),
       otpSentTo,
       devCode: extra.devCode,
       error: extra.error,
@@ -241,6 +243,9 @@ nda.post('/:id{[0-9]+}/godkend', async (c) => {
   if (body['hash'] !== ver.content_hash) return detail(c, n, { error: 'Aftalen er ændret, siden du åbnede siden. Læs den igen, før du godkender.', status: 400 });
   if (body['confirm1'] !== '1' || body['confirm2'] !== '1') return fail('Du skal markere begge bekræftelser for at godkende.');
   const code = typeof body['code'] === 'string' ? body['code'].trim() : '';
+  const widget=await nativeWidget(c.env.DB,'nda',ver.id,ver.content_hash,'customer',c.get('session')!.idHash,customer.email,typeof body.signature_preview==='string'?body.signature_preview:'');
+  const selection=widget?.selection;
+  if (widget && (!selection || !selection.name)) return fail('Gennemse PDF’en med dit navn og din underskrift før godkendelse.');
   const otp = await checkOtp(c.env.DB, ver.id, 'kunde', customer.email, code);
   if (otp === 'missing' || otp === 'expired') return detail(c, n, { error: 'Engangskoden er udløbet eller brugt for mange gange. Send en ny kode.', otpSentTo: null, status: 400 });
   if (otp === 'wrong') {
@@ -253,7 +258,7 @@ nda.post('/:id{[0-9]+}/godkend', async (c) => {
     title: snap.customer_approver.title,
     company: snap.customer.company_name,
     email: customer.email,
-  }, ver.content_hash!);
+  }, ver.content_hash!,selection);
   if (!res.recorded) return c.redirect(`${BASE}/${n.id}`, 303);
   const after = (await getNdaForCustomer(c.env.DB, n.id, customer.id))!;
   const ids: number[] = [];
@@ -271,7 +276,7 @@ nda.get('/:id{[0-9]+}/udkast.pdf', async (c) => {
   if (!n) return notFound(c);
   const ver = await currentVersion(c.env.DB, n);
   const snap = await viewSnapshot(c.env, n, ver);
-  const pdf = await renderNdaPdf(snap, ver.state === 'draft' ? null : ver, { final: false, hash: ver.content_hash });
+  const pdf = await nativeSignedPdf(c.env.DB,'nda',ver.id,ver.content_hash) ?? await renderNdaPdf(snap, ver.state === 'draft' ? null : ver, { final: false, hash: ver.content_hash });
   return pdfResponse(pdf, pdfFilename(n, ver.version, '-UDKAST'), false);
 });
 

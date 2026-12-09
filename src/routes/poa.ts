@@ -1,3 +1,4 @@
+import { nativeWidget } from '../lib/agreement-native-evidence';
 // Kundens side "Fuldmagter" (/konto/fuldmagter). Kræver login og en kundekonto (sat af account.ts).
 // Kunden ser kun sin egen virksomheds fuldmagter: alle opslag sker med kundens id.
 import { Hono, type Context } from 'hono';
@@ -37,6 +38,7 @@ import {
   type PoaForm,
   type PoaRow,
 } from '../lib/poa';
+import { currentNativePoaInvitation } from '../lib/agreement-sources';
 import { currentDocument, deliverAll, ensureDocument, listMails, pdfFilename, queueMail } from '../lib/poa-docs';
 import { withStatusPage } from '../lib/poa-pdf';
 import { sendEmail } from '../lib/email';
@@ -185,13 +187,22 @@ async function reviewModel(c: Context<Vars>, p: PoaRow) {
   const form = parseForm(p.draft_json);
   const errors = validateForm(form, { complete: true });
   const blockers: string[] = [...new Set(Object.values(errors))];
-  const missing = missingVeyroInfo(settings);
+  if (p.deletion_status !== 'none') blockers.push('Fuldmagten afventer behandling af en sletteanmodning.');
+  const invitation = await currentNativePoaInvitation(c.env.DB, p);
+  if (invitation?.state === 'cancelled') blockers.push('Invitationen er annulleret. Kontakt Veyro for at få en ny.');
+  const frozen = invitation ? JSON.parse(invitation.source_snapshot) as ReturnType<typeof buildSnapshot> : null;
+  const sourceSettings = frozen ? { ...settings, veyro_legal_name: frozen.veyro.legal_name, veyro_cvr: frozen.veyro.cvr,
+    veyro_address: frozen.veyro.address, veyro_contact_name: frozen.veyro.contact_name, veyro_contact_email: frozen.veyro.contact_email } : settings;
+  const missing = missingVeyroInfo(sourceSettings);
+  if (invitation && (!invitation.expires_at || invitation.expires_at <= Math.floor(Date.now()/1000))) blockers.push('Invitationen er udløbet. Kontakt Veyro for at få en ny.');
+  if (frozen && settings.require_veyro_acceptance && !frozen.requires_veyro_acceptance) blockers.push('Veyros godkendelseskrav er ændret. Bed om en ny invitation.');
   if (missing.length) blockers.push(`Veyros oplysninger er ikke udfyldt endnu (${missing.join(', ')}). Veyro skal udfylde dem, før fuldmagten kan godkendes.`);
   if (!canIssue(settings, customer.email)) blockers.push('Digitale fuldmagter er ikke åbnet for din konto.');
   if (!c.env.RESEND_API_KEY && c.env.DEV_MODE !== '1') blockers.push('Engangskoder kan ikke sendes, fordi mailintegrationen ikke er sat op. Kontakt Veyro.');
-  const snap = buildSnapshot(p, form, settings, customer.email, c.env);
+  const snap = frozen ?? buildSnapshot(p, form, settings, customer.email, c.env);
   const hash = await snapshotHash(snap);
-  return { snap, hash, blockers, form };
+  const native = invitation ? await nativeWidget(c.env.DB,'poa',p.id,hash,'customer',c.get('session')!.idHash,customer.email,c.req.query('signatur')) : null;
+  return { snap, hash, blockers, form, native };
 }
 
 async function otpPending(db: D1Database, poaId: number): Promise<boolean> {
@@ -208,7 +219,7 @@ poa.get('/:id/oversigt', async (c) => {
   return render(
     r(c),
     'Gennemse fuldmagt',
-    poaReviewPage({ csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: m.blockers, sentTo: sent ? c.get('customer').email : null, testLabel: testLabel(c) }),
+    poaReviewPage({ native:m.native, csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: m.blockers, sentTo: sent ? c.get('customer').email : null, testLabel: testLabel(c) }),
     { nav: 'fuldmagter', isCustomer: true },
   );
 });
@@ -221,7 +232,7 @@ poa.post('/:id/kode', async (c) => {
   const m = await reviewModel(c, p);
   const body = await c.req.parseBody();
   const again = (error: string, status: 200 | 400 | 429 | 502 = 400, devCode: string | null = null, sentTo: string | null = null) =>
-    render(r(c), 'Gennemse fuldmagt', poaReviewPage({ csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: m.blockers, error: error || null, devCode, sentTo, testLabel: testLabel(c) }), {
+    render(r(c), 'Gennemse fuldmagt', poaReviewPage({ native:m.native, csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: m.blockers, error: error || null, devCode, sentTo, testLabel: testLabel(c) }), {
       nav: 'fuldmagter',
       status,
       isCustomer: true,
@@ -263,19 +274,21 @@ poa.post('/:id/godkend', async (c) => {
     render(
       r(c),
       'Gennemse fuldmagt',
-      poaReviewPage({ csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: m.blockers, error, sentTo: customer.email, testLabel: testLabel(c) }),
+      poaReviewPage({ native:m.native, csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: m.blockers, error, sentTo: customer.email, testLabel: testLabel(c) }),
       { nav: 'fuldmagter', status: 400, isCustomer: true },
     );
   if (m.blockers.length) return fail('Fuldmagten kan ikke godkendes endnu.');
   if (body['hash'] !== m.hash) return fail('Fuldmagten eller Veyros oplysninger er ændret, siden du åbnede siden. Gennemse den igen, og godkend på ny.');
   if (body['confirm1'] !== '1' || body['confirm2'] !== '1') return fail('Sæt flueben ved begge bekræftelser.');
+  const selection=m.native?.selection;
+  if (m.native && (!selection || body.signature_preview!==selection.id)) return fail('Gennemse den aktuelle PDF med din underskrift før godkendelse.');
   const code = typeof body['code'] === 'string' ? body['code'].replace(/\s/g, '') : '';
   const otp = await checkOtp(c.env.DB, p.id, code);
   if (otp === 'missing' || otp === 'expired') {
     return render(
       r(c),
       'Gennemse fuldmagt',
-      poaReviewPage({ csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: [], error: 'Engangskoden er udløbet eller brugt for mange gange. Send en ny kode.', testLabel: testLabel(c) }),
+      poaReviewPage({ native:m.native, csrf: c.get('csrf'), poa: p, snap: m.snap, hash: m.hash, blockers: [], error: 'Engangskoden er udløbet eller brugt for mange gange. Send en ny kode.', testLabel: testLabel(c) }),
       { nav: 'fuldmagter', status: 400, isCustomer: true },
     );
   }
@@ -283,7 +296,7 @@ poa.post('/:id/godkend', async (c) => {
     await eventStmt(c.env.DB, p.id, 'kunde', 'otp_failed').run();
     return fail('Engangskoden er forkert.');
   }
-  const status = await approve(c.env.DB, p, m.snap, m.hash, customer.email);
+  const status = await approve(c.env.DB, p, m.snap, m.hash, customer.email,selection);
   if (!status) return c.redirect(`${BASE}/${p.id}`, 303);
   const approved = (await getPoaForCustomer(c.env.DB, p.id, customer.id))!;
   // Dokumentet laves og gemmes nu ud fra den godkendte version

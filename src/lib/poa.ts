@@ -1,3 +1,4 @@
+import { confirmNativeEvidence, nativeEvidenceGate, type NativeSelection } from './agreement-native-evidence';
 // Digitale fuldmagter: formular, validering, godkendelse, tilbagekaldelse, udløb, handlinger og sletning.
 // Alle regler kontrolleres her på serveren; visningerne viser kun resultatet. Se docs/FULDMAGTER.md.
 import type { Env } from '../env';
@@ -696,8 +697,10 @@ export async function approve(
   snap: Snapshot,
   hash: string,
   accountEmail: string,
+  selection?: NativeSelection | null,
 ): Promise<PoaStatus | null> {
   const now = nowSec();
+  const gate = nativeEvidenceGate('poa',poa.id,hash,'customer',selection);
   const status: PoaStatus = snap.requires_veyro_acceptance ? 'pending' : 'active';
   const res = await db.batch([
     db
@@ -705,7 +708,7 @@ export async function approve(
         `UPDATE poas SET status = ?, snapshot_json = ?, content_hash = ?, text_version = ?, approver_name = ?, approver_title = ?,
            approver_email = ?, approval_method = ?, approved_at = ?, activated_at = ?, company_name = ?, project = ?, expires_on = ?,
            draft_json = NULL, updated_at = ?
-         WHERE id = ? AND customer_id = ? AND status = 'draft'`,
+         WHERE id = ? AND customer_id = ? AND status = 'draft' AND deletion_status = 'none' AND draft_json IS ?${gate.sql}`,
       )
       .bind(
         status,
@@ -715,7 +718,7 @@ export async function approve(
         snap.approver.name,
         snap.approver.title,
         accountEmail,
-        approvalMethodText(accountEmail),
+        approvalMethodText(accountEmail) + (selection ? (selection.method==='drawn' ? ' · tegnet underskrift' : ' · uploadet underskriftsbillede') : ''),
         now,
         status === 'active' ? now : null,
         snap.customer.company_name,
@@ -724,7 +727,9 @@ export async function approve(
         now,
         poa.id,
         poa.customer_id,
+        poa.draft_json, ...gate.values,
       ),
+    ...(selection ? [confirmNativeEvidence(db,selection,now)] : []),
     db.prepare('DELETE FROM poa_otps WHERE poa_id = ?').bind(poa.id),
   ]);
   if ((res[0]!.meta.changes ?? 0) === 0) return null;
@@ -736,16 +741,15 @@ export async function approve(
 }
 
 /** Veyros accept: afventer godkendelse → aktiv. Kun hvis fuldmagten stadig er gyldig. */
-export async function acceptByVeyro(db: D1Database, poaId: number, by: string): Promise<boolean> {
+export async function acceptByVeyro(db: D1Database, poaId: number, by: string, selection?:NativeSelection|null): Promise<boolean> {
   const now = nowSec();
-  const r = await db
-    .prepare(
+  const hash = await db.prepare('SELECT content_hash FROM poas WHERE id=?').bind(poaId).first<string>('content_hash');
+  const gate = nativeEvidenceGate('poa',poaId,hash??'','veyro',selection);
+  const [r] = await db.batch([db.prepare(
       `UPDATE poas SET status = 'active', veyro_accepted_at = ?1, veyro_accepted_by = ?2, activated_at = ?1, updated_at = ?1
-       WHERE id = ?3 AND status = 'pending' AND deletion_status = 'none' AND (expires_on IS NULL OR expires_on >= ?4)`,
-    )
-    .bind(now, by, poaId, todayDk())
-    .run();
-  if ((r.meta.changes ?? 0) === 0) return false;
+       WHERE id = ?3 AND status = 'pending' AND deletion_status = 'none' AND (expires_on IS NULL OR expires_on >= ?4)${gate.sql}`
+    ).bind(now,by,poaId,todayDk(),...gate.values), ...(selection ? [confirmNativeEvidence(db,selection,now)] : [])]);
+  if (!r?.meta.changes) return false;
   await db.batch([eventStmt(db, poaId, by, 'veyro_accepted'), eventStmt(db, poaId, 'system', 'activated')]);
   return true;
 }

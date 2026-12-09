@@ -127,7 +127,7 @@ export function fmtTime(sec: number | null | undefined): string {
   return sec ? `${dateTime.format(new Date(sec * 1000))} (dansk tid)` : '–';
 }
 
-export type DocKind = 'approved' | 'activated';
+export type DocKind = 'approved' | 'activated' | 'preview';
 
 /** Selve fuldmagten. `kind = 'activated'` medtager Veyros accept. */
 export async function renderPoaPdf(snap: Snapshot, row: PoaRow, kind: DocKind, hash: string): Promise<Uint8Array> {
@@ -142,7 +142,7 @@ export async function renderPoaPdf(snap: Snapshot, row: PoaRow, kind: DocKind, h
   doc.setModificationDate(fixed);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const w = new Writer(doc, font, bold, snap.sample ? 'Skabelon fra veyro.dk · Ikke en gyldig fuldmagt' : `${title} · Godkendt version · SHA-256 ${hash}`);
+  const w = new Writer(doc, font, bold, snap.sample ? 'Skabelon fra veyro.dk · Ikke en gyldig fuldmagt' : kind === 'preview' ? `${title} · Aftaledokument · SHA-256 ${hash}` : `${title} · Godkendt version · SHA-256 ${hash}`);
 
   w.text('Veyro', M, 16, { bold: true });
   w.page.drawCircle({ x: M + bold.widthOfTextAtSize('Veyro', 16) + 3, y: w.y + 1.5, size: 1.8, color: ACCENT });
@@ -201,10 +201,10 @@ export async function renderPoaPdf(snap: Snapshot, row: PoaRow, kind: DocKind, h
   for (const t of snap.terms) w.bullet(t);
 
   w.heading('Kundens bekræftelser');
-  for (const c of snap.confirmations) w.bullet(c, snap.sample ? '[  ]' : '[X]');
+  for (const c of snap.confirmations) w.bullet(c, kind === 'preview' ? '•' : snap.sample ? '[  ]' : '[X]');
 
   w.heading('Godkendelse');
-  if (snap.sample) {
+  if (snap.sample || kind === 'preview') {
     w.para('Kunden godkender i Veyros kundeportal efter login med engangslink og en ny engangskode sendt til den indloggede e-mail. Godkenderens navn og titel, tidspunktet, metoden, tekstversionen og en SHA-256 af hele indholdet gemmes. Metoden bekræfter adgang til e-mailadressen; den er ikke en MitID-signatur og dokumenterer ikke tegningsret.');
     if (snap.requires_veyro_acceptance) w.para('Fuldmagten bliver først aktiv, når også Veyro har accepteret den.');
     return doc.save({ useObjectStreams: false });

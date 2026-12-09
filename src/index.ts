@@ -23,7 +23,12 @@ import adminVisitors from './routes/admin-visitors';
 import { purgeSiteAnalytics } from './lib/site-analytics';
 import adminPoa from './routes/admin-poa';
 import adminNda from './routes/admin-nda';
-import adminAgreements from './routes/admin-agreements';
+import adminAgreements, { nativeInvitations } from './routes/admin-agreements';
+import nativeSignature from './routes/agreement-native-signature';
+import agreementSigning from './routes/agreement-signing';
+import { signingCanvasJs } from './views/agreement-signing';
+import { retryNativeInvitations } from './lib/agreement-sources';
+import { retrySigningMail } from './lib/agreement-signing';
 import kasse from './routes/kasse';
 import adminProspects from './routes/admin-prospects';
 import adminCosts from './routes/admin-costs';
@@ -62,6 +67,8 @@ const app = new Hono<AppEnv>();
 app.use('*', async (c, next) => {
   await next();
   const h = c.res.headers;
+  const signingPdf = h.get('Content-Type')?.startsWith('application/pdf') &&
+    /^\/(?:underskriv|(?:admin|konto)\/aftaler)\//.test(c.req.path);
   h.set(
     'Content-Security-Policy',
     [
@@ -73,14 +80,14 @@ app.use('*', async (c, next) => {
       "connect-src 'self'",
       // *.veyro.dk: Kundelogin sender brugere videre til deres virksomheds system
       "form-action 'self' https://checkout.stripe.com https://billing.stripe.com https://*.veyro.dk",
-      "frame-ancestors 'none'",
+      signingPdf ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
       "base-uri 'none'",
       "object-src 'none'",
     ].join('; '),
   );
   h.set('X-Content-Type-Options', 'nosniff');
-  h.set('X-Frame-Options', 'DENY');
-  h.set('Referrer-Policy', 'same-origin'); // ikke no-referrer: så sender browsere Origin: null på egne formularer
+  h.set('X-Frame-Options', signingPdf ? 'SAMEORIGIN' : 'DENY');
+  h.set('Referrer-Policy', c.req.path.startsWith('/underskriv/') ? 'strict-origin' : 'same-origin'); // ikke no-referrer: så sender browsere Origin: null på egne formularer
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   h.set('Cross-Origin-Opener-Policy', 'same-origin');
   // The customer portal remains private to search; only the anonymous library
@@ -94,6 +101,7 @@ app.use('*', async (c, next) => {
 
 // Statiske filer
 const STATIC_CACHE = 'public, max-age=3600';
+app.get('/static/agreement-signing.js', c => c.body(signingCanvasJs, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/portal-theme.css', (c) => c.body(PORTAL_THEME_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/app.css', (c) => c.body(CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/tools.css', (c) => c.body(TOOLS_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
@@ -145,6 +153,8 @@ app.route('/', webhook);
 app.use('/tools/*', bodyLimit({ maxSize: 80 * 1024, onError: c => c.text('Request too large.', 413) }));
 app.use('/admin/bogfoering/*', bodyLimit({ maxSize: 16 * 1024 * 1024, onError: c => c.text('Filen er for stor. Brug højst 15 MB.', 413) }));
 app.use('/logistik/*', bodyLimit({ maxSize: 512 * 1024, onError: c => c.json({ code: 'body_too_large', error: 'Beregningen fylder for meget. Reducér antallet af rækker eller tekstlængden.' }, 413) }));
+app.use('/admin/aftaler/*', bodyLimit({ maxSize: 10 * 1024 * 1024, onError: c => c.text('PDF-filen er for stor.', 413) }));
+app.use('/underskriv/*', bodyLimit({ maxSize: 4 * 1024 * 1024, onError: c => c.text('Underskriftsbilledet er for stort.', 413) }));
 app.use('*', sessionMiddleware);
 app.use('*', csrfMiddleware);
 
@@ -155,6 +165,9 @@ app.route('/', auth);
 app.route('/', card);
 app.route('/', offer);
 app.route('/konto/kalender', bookingCalendar);
+app.route('/underskriv/kilde', nativeInvitations);
+app.route('/underskriv/billede', nativeSignature);
+app.route('/underskriv', agreementSigning);
 app.route('/konto', account);
 app.get('/fuldmagter/opbevaring', policyPage);
 // Kassen før resten af admin: medarbejdere med en rolle i kassen skal kunne bruge den uden ADMIN_EMAILS
@@ -182,7 +195,7 @@ app.notFound((c) =>
 app.onError((err, c) => {
   console.error('Uventet fejl:', err.message);
   // Gemmes i error_log, så fejlen kan findes bagefter (kun metode og sti, ingen forespørgselsdata)
-  c.executionCtx.waitUntil(logError(c.env.DB, `Kundepanel ${c.req.method} ${new URL(c.req.url).pathname}`, err));
+  c.executionCtx.waitUntil(logError(c.env.DB, `Kundepanel ${c.req.method} ${(c.req.path.startsWith('/underskriv/') ? '/underskriv' : c.req.path)}`, err));
   return c.html(
     layout({ title: 'Fejl' }, html`<div class="narrow stack-lg">
       <h1>Der opstod en fejl</h1><p class="lead">Prøv igen om lidt. Fortsætter problemet, så skriv til <a href="mailto:kontakt@veyro.dk">kontakt@veyro.dk</a>.</p>
@@ -206,6 +219,13 @@ export default {
     // Kundeemner (hvert 10. minut): Gmail-synkronisering og genforsøg på hentninger. Gør intet, før Google er sat op.
     ctx.waitUntil(runMailSync(env).catch((err) => logError(env.DB, 'Gmail cron', err)));
     ctx.waitUntil(runJobs(env).catch((err) => logError(env.DB, 'Kundeemner cron', err)));
+    ctx.waitUntil(retryNativeInvitations(env).catch(err => logError(env.DB, 'Aftaleinvitationer', err)));
+    ctx.waitUntil(retrySigningMail(env).catch(err => logError(env.DB, 'Aftalemails', err)));
+    ctx.waitUntil(env.DB.batch([
+      env.DB.prepare('DELETE FROM agreement_signing_previews WHERE expires_at <= unixepoch()'),
+      env.DB.prepare('DELETE FROM agreement_native_signatures WHERE confirmed_at IS NULL AND expires_at <= unixepoch()'),
+      env.DB.prepare('DELETE FROM agreement_signing_access WHERE expires_at <= unixepoch()'),
+    ]).catch(err => logError(env.DB, 'Udløbne aftaleforhåndsvisninger', err)));
     if (event.cron === FREQUENT_CRON) return;
     ctx.waitUntil(cleanup(env.DB));
     ctx.waitUntil(purgeExpiredTestDrives(env.DB).catch(err => logError(env.DB, 'AJ Auto køresedler', err)));

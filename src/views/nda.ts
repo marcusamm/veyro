@@ -1,3 +1,5 @@
+import type { NativeWidget } from '../lib/agreement-native-evidence';
+import { nativeSignatureControls } from './agreement-signing';
 // Visninger for fortrolighedsaftaler (NDA): kundens sider under "Aftaler og dokumenter" og Veyros administration.
 import { html } from 'hono/html';
 import type { CustomerRow } from '../env';
@@ -295,6 +297,7 @@ export interface DetailModel {
   events: EventRow[];
   conf: ConfidentialityEnd;
   canDelete: boolean;
+  native?:NativeWidget|null;
   otpSentTo: string | null;
   devCode?: string | null;
   error?: string | null;
@@ -370,13 +373,14 @@ function approveSection(m: DetailModel): H {
         <form method="post" action="${BASE}/${nda.id}/godkend" class="stack" novalidate>
           ${csrfField(m.csrf)}
           <input type="hidden" name="hash" value="${ver.content_hash ?? ''}">
+          ${nativeSignatureControls(m.native)}
           ${CONFIRMATIONS.map((c, i) => html`<label class="check confirm-check"><input type="checkbox" name="confirm${i + 1}" value="1" required><span>${c}</span></label>`)}
           <div class="field">
             <label for="code">Engangskode</label>
             <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" style="max-width:200px;letter-spacing:.2em" required>
           </div>
           <p class="hint">Godkendelsen registreres med dit login, navn og titel, virksomheden, tidspunktet, metoden og den præcise version af teksten. Metoden bekræfter adgang til din e-mail. Den er ikke en MitID-underskrift og ikke dokumentation for tegningsret.</p>
-          <div class="row"><button class="btn btn-accent" type="submit" data-loading="Godkender …">Godkend fortrolighedsaftalen</button></div>
+          <div class="row"><button class="btn btn-accent" type="submit" data-loading="Godkender …" ${m.native && !m.native.selection?'disabled':''}>${m.native?'Underskriv dokument':'Godkend fortrolighedsaftalen'}</button></div>
         </form>
         <form method="post" action="${BASE}/${nda.id}/kode" class="inline">${csrfField(m.csrf)}<input type="hidden" name="hash" value="${ver.content_hash ?? ''}"><button class="linkbtn small" type="submit">Send en ny kode</button></form>`
       : html`<p>Du godkender på vegne af <strong>${m.snap.customer.company_name}</strong> som <strong>${m.snap.customer_approver.name}, ${m.snap.customer_approver.title}</strong>. For at godkende sender vi en engangskode til den e-mail, du er logget ind med.</p>
@@ -727,13 +731,14 @@ export function adminNdaDetailPage(m: AdminDetailModel): H {
               <form method="post" action="${ADMIN}/${nda.id}/godkend" class="stack" novalidate>
                 ${csrfField(m.csrf)}
                 <input type="hidden" name="hash" value="${ver.content_hash ?? ''}">
+                ${nativeSignatureControls(m.native)}
                 <div class="grid grid-2 form-grid">
-                  <div class="field"><label for="vn">Dit navn</label><input id="vn" name="name" value="${m.veyroName}" required maxlength="120"></div>
+                  <div class="field"><label for="vn">Dit navn</label><input id="vn" name="name" value="${m.native?.selection?.name ?? m.veyroName}" required maxlength="120"></div>
                   <div class="field"><label for="vt">Din titel</label><input id="vt" name="title" value="${m.veyroTitle}" required maxlength="120"></div>
                 </div>
                 ${CONFIRMATIONS.map((c, i) => html`<label class="check confirm-check"><input type="checkbox" name="confirm${i + 1}" value="1" required><span>${c}</span></label>`)}
                 <div class="field"><label for="code">Engangskode</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="max-width:200px;letter-spacing:.2em" required></div>
-                <div class="row"><button class="btn btn-accent" type="submit" data-loading="Godkender …">Godkend på Veyros vegne</button></div>
+                <div class="row"><button class="btn btn-accent" type="submit" data-loading="Godkender …" ${m.native && !m.native.selection?'disabled':''}>${m.native?'Underskriv dokument':'Godkend på Veyros vegne'}</button></div>
               </form>`
             : html`<p>Du godkender version ${ver.version} på vegne af ${snap.veyro.legal_name}. Der sendes en engangskode til ${m.signerEmail}.</p>
               <form method="post" action="${ADMIN}/${nda.id}/kode" class="row">${csrfField(m.csrf)}<input type="hidden" name="hash" value="${ver.content_hash ?? ''}"><button class="btn btn-primary" type="submit" data-loading="Sender …">Send engangskode</button></form>`}

@@ -1,3 +1,4 @@
+import { signingLifecycle, mayRevokeSigning, type UploadedAgreement } from '../lib/agreement-signing';
 import { html } from 'hono/html';
 import { STATUS_LABEL, label, type PoaRow } from '../lib/poa';
 import type { NdaListRow, RequestRow } from '../lib/nda';
@@ -6,12 +7,18 @@ import { ndaTable, requestList } from './nda';
 import { flash } from './pages';
 import { statusBadge } from './poa';
 
-export function agreementsPage(args: { poas: PoaRow[]; canIssuePoa: boolean; ndas: NdaListRow[]; ndaRequests: RequestRow[]; terms: H; flashKey?: string }): H {
+export function agreementsPage(args: { documents: UploadedAgreement[]; poas: PoaRow[]; canIssuePoa: boolean; ndas: NdaListRow[]; ndaRequests: RequestRow[]; terms: H; flashKey?: string }): H {
   const live = args.poas.filter((p) => p.status === 'active' || p.status === 'pending');
   return html`<div class="stack-lg">
   <div><h1>Aftaler og dokumenter</h1>
     <p class="lead">Her finder du de aftaler og dokumenter, din virksomhed har med Veyro.</p></div>
   ${flash(args.flashKey)}
+  ${args.documents.length ? html`<section class="card stack"><h2>Dokumenter til underskrift</h2><ul class="list">
+    ${args.documents.map(d => html`<li><strong>${d.title}</strong><div class="meta">${({contract:'Kontrakt',poa:'Fuldmagt',nda:'NDA'})[d.kind]} · Version ${d.version}</div>
+    ${d.status === 'signed' ? html`<a href="/konto/aftaler/dokument/${d.id}/pdf">Åbn underskrevet PDF</a>` :
+       d.status === 'awaiting_customer' ? 'Afventer kunden' : d.status === 'awaiting_veyro' ? 'Afventer Veyro' : 'Erstattet af en ny version'}
+    ${d.kind==='poa' ? html`<div class="meta">Fuldmagtens status · ${signingLifecycle(d)}</div>` : ''}
+    ${mayRevokeSigning(d) ? html`<a href="/konto/aftaler/dokument/${d.id}/tilbagekald">Tilbagekald fuldmagt</a>` : ''}</li>`)}</ul></section>` : ''}
   <div class="grid grid-2" style="align-items:start">
     ${args.terms}
     <section class="card stack" aria-labelledby="fm-h">

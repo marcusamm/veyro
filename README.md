@@ -405,11 +405,13 @@ veyro.dk, www.veyro.dk, veyro.se, www.veyro.se og ny.veyro.dk peger på Workeren
 
 **Rul tilbage:** Kode: *Cloudflare → Workers → veyro → Deployments → Rollback* til den forrige version. Indhold: Admin › Hjemmeside › Historik › „Gendan". Database: `npx wrangler d1 time-travel restore veyro-kundepanel --timestamp=<bogmærket fra loggen>` (sletter alt, der er skrevet siden; bruges kun efter aftale).
 
-## 16. Digitale fuldmagter
+## 16. Aftaler og digital underskrift
 
 Kunder kan give Veyro fuldmagt under **Aftaler og dokumenter** i kundepanelet, og Veyro administrerer dem i admin under **Fuldmagter**.
 Opsætning, forløb, sikkerhed og opbevaringspolitik er beskrevet i [docs/FULDMAGTER.md](docs/FULDMAGTER.md).
-Funktionen er et udkast: den er kun åben for pilotkunder, indtil teksten, godkendelsesmetoden og politikken er godkendt i admin.
+**Salg og kunder → Aftaler** samler kontrakter, fuldmagter og NDA. Vælg **Send til underskrift** for at uploade en PDF eller sende en eksisterende kladde. Kontrollér kunde, modtager, kontaktperson og underskrivere i PDF-visningen. Kunden kan tegne sin underskrift eller uploade et billede og gennemse resultatet på mobilen. Kvitteringen giver adgang til den færdige PDF. Kundens kopi ligger også under **Aftaler og dokumenter**.
+
+Indstillingerne under **Fuldmagter → Veyros oplysninger og indstillinger** bestemmer, om en installation er åben for alle kunder eller kun for pilotkunder, og om Veyro skal acceptere fuldmagten. En uploadet fuldmagt får dokumentstatus i Aftaler. Systemhandlinger med fuldmagt kræver de særskilte beføjelser i det eksisterende fuldmagtsforløb.
 
 ## 17. Kassen (point of sale)
 
