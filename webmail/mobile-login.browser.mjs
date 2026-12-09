@@ -177,3 +177,36 @@ test('installed desktop login restores its mailbox across browser processes and 
   assert.equal(await page.evaluate(() => window.createDesktopMailLogin('/').restore()), null);
   assert.equal(logins, 1); assert.equal(proofs, 1);
 });
+
+test('locked desktop key storage allows an ordinary sign-in without retaining credentials', async t => {
+  const browser = await chromium.launch({channel:process.env.WEBMAIL_BROWSER});
+  t.after(() => browser.close());
+  const page = await browser.newPage({userAgent:'VeyroMailDesktop/0.1.0'});
+  await page.addInitScript(() => { indexedDB.open = () => { throw new DOMException('Locked', 'SecurityError'); }; });
+  const logins = [];
+  const origin = await listen(t, async (req, res) => {
+    const path = req.url.split('?')[0];
+    const asset = assets.get(path);
+    if (asset) return res.writeHead(200, {'Content-Type':asset.mime}).end(asset.body);
+    if (path === '/api/login') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      logins.push(JSON.parse(Buffer.concat(chunks).toString()));
+      return res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({email:account.email,csrfToken:'test'}));
+    }
+    if (path === '/api/folders') return res.writeHead(200, {'Content-Type':'application/json'}).end('{"folders":[]}');
+    res.writeHead(401, {'Content-Type':'application/json'}).end('{}');
+  });
+  await page.goto(origin);
+  await page.locator('#login:not([hidden])').waitFor();
+  await page.locator('#email').fill(account.email);
+  await page.locator('#password').fill(account.password);
+  await page.locator('#login-submit').click();
+  await page.locator('#login-error:not([hidden])').waitFor();
+  assert.match(await page.locator('#login-error').textContent(), /Fjern markeringen/);
+  await page.locator('#remember-me').uncheck();
+  await page.locator('#login-submit').click();
+  await page.locator('#workspace:not([hidden])').waitFor();
+  assert.deepEqual(logins, [account]);
+  assert.equal(await page.evaluate(() => localStorage.getItem('veyro-mail-device-disabled:/')), '1');
+});
