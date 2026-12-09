@@ -35,6 +35,8 @@ struct MailCalendarView: View {
                                     Text(event.timeLabel(on: day))
                                     Text(event.sourceLabel).font(.caption).foregroundStyle(.secondary)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }

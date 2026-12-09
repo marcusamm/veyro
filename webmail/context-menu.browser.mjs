@@ -37,7 +37,7 @@ async function mailbox(t, options = {}, extraMails = [], canManageRecovery, canM
     if (!path.startsWith('/api/')) {
       const name = path === '/' ? 'inbox.html' : path === '/message-frame' ? 'message-frame.html' : path.slice(1);
       assert.equal(request.method(), 'GET');
-      assert.ok(['theme.css', 'theme.js', 'inbox.html', 'inbox.css', 'inbox.js', 'organizer.js', 'mail-notifications.js', 'favicon.svg', 'manrope.woff2', 'message-frame.html', 'message-frame.js'].includes(name));
+      assert.ok(['theme.css', 'theme.js', 'device-login.js', 'inbox.html', 'inbox.css', 'inbox.js', 'organizer.js', 'mail-notifications.js', 'favicon.svg', 'manrope.woff2', 'message-frame.html', 'message-frame.js'].includes(name));
       if (liveAssets) {
         const response = await route.fetch({maxRedirects: 0});
         assert.equal(response.status(), 200);

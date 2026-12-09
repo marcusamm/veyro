@@ -61,12 +61,17 @@ final class MailboxUITests: XCTestCase {
         requireHittable(calendar, in: app)
         calendar.tap()
         let booking = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Hjulskift")).firstMatch
-        if !booking.waitForExistence(timeout: 3) || !booking.isHittable {
+        let tabBar = app.tabBars.firstMatch
+        for _ in 0..<3 {
+            if booking.waitForExistence(timeout: 2), booking.isHittable,
+               booking.frame.maxY < tabBar.frame.minY { break }
             app.swipeUp()
         }
         requireHittable(booking, in: app)
+        XCTAssertLessThan(booking.frame.maxY, tabBar.frame.minY, app.debugDescription)
         booking.tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "calendar-detail-location").firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Værkstedsaftale"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["Gem"].exists)
         XCTAssertFalse(app.buttons["Slet aftale"].exists)
         app.buttons["Luk"].tap()
         app.tabBars.buttons["Mail"].tap()
