@@ -1,6 +1,8 @@
 // Gemte fuldmagtsdokumenter og mails (kvitteringer og beskeder til Veyro) med genforsøg.
 import type { Env } from '../env';
-import { nowSec, sha256Hex } from './crypto';
+import { nowSec } from './crypto';
+import { sha256Bytes } from '../../lagerstyring/src/lib/files';
+import { nativeSignedPdf } from './agreement-native-evidence';
 import { escapeHtml, sendEmail, type EmailAttachment, type EmailMessage } from './email';
 import { logError } from './errlog';
 import { formatDay, getPoa, label, parseSnapshot, REVOKE_GUIDE, STATUS_LABEL, type PoaRow } from './poa';
@@ -35,8 +37,8 @@ export async function ensureDocument(db: D1Database, poa: PoaRow, kind: DocKind)
   const snap = parseSnapshot(poa);
   if (!snap || !poa.content_hash || !poa.approved_at) return null;
   if (kind === 'activated' && !poa.activated_at) return null;
-  const pdf = await renderPoaPdf(snap, poa, kind, poa.content_hash);
-  const sha = await sha256Hex(Array.from(pdf, (b) => String.fromCharCode(b)).join(''));
+  const pdf = await nativeSignedPdf(db,'poa',poa.id,poa.content_hash,undefined,kind==='approved') ?? await renderPoaPdf(snap, poa, kind, poa.content_hash);
+  const sha = await sha256Bytes(pdf);
   const now = nowSec();
   // INSERT OR IGNORE: laves dokumentet samtidig to steder, vinder det første, og begge bruger det
   await db
@@ -204,7 +206,7 @@ async function buildMail(env: Env, m: MailRow): Promise<(Omit<EmailMessage, 'to'
         'Hele fuldmagten er vedhæftet som PDF.',
         REVOKE_GUIDE,
       ],
-      [...base, ['Godkendt', fmtTime(poa.approved_at)], ['Status', pending ? 'Afventer godkendelse (Veyros accept)' : STATUS_LABEL[poa.status]], expiry],
+      [...base, ['Godkendt', fmtTime(poa.approved_at)], ['Godkendelsesmetode', poa.approval_method || 'Ikke registreret'], ['Status', pending ? 'Afventer godkendelse (Veyros accept)' : STATUS_LABEL[poa.status]], expiry],
       link,
     );
     return { ...msg, attachments: [{ filename: pdfFilename(poa), content: base64(doc.pdf) }] };
@@ -215,7 +217,7 @@ async function buildMail(env: Env, m: MailRow): Promise<(Omit<EmailMessage, 'to'
     const msg = message(
       `Fuldmagt ${label(poa)} er nu aktiv`,
       ['Hej', ...testNote, 'Veyro har accepteret fuldmagten, og den er nu aktiv. Den opdaterede fuldmagt med Veyros accept er vedhæftet som PDF.', REVOKE_GUIDE],
-      [...base, ['Aktiv fra', fmtTime(poa.activated_at)], ['Status', STATUS_LABEL[poa.status]], expiry],
+      [...base, ['Aktiv fra', fmtTime(poa.activated_at)], ['Kundens metode', poa.approval_method || 'Ikke registreret'], ['Status', STATUS_LABEL[poa.status]], expiry],
       link,
     );
     return { ...msg, attachments: [{ filename: pdfFilename(poa, '-aktiv'), content: base64(doc.pdf) }] };

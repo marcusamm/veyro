@@ -1,3 +1,4 @@
+import { nativeSignedPdf, nativeWidget } from '../lib/agreement-native-evidence';
 // Veyros administration af fortrolighedsaftaler (/admin/nda). Kun e-mails i ADMIN_EMAILS.
 // Godkendelse på Veyros vegne kræver desuden rollen i NDA_SIGNERS og en engangskode.
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -296,6 +297,7 @@ async function detail(
       customerEmail: customer?.email ?? '–',
       canSign: canSignForVeyro(c.env, email),
       signerEmail: email,
+      native: await nativeWidget(c.env.DB,'nda',ver.id,ver.content_hash,'veyro',c.get('session')!.idHash,email,c.req.query('signatur')),
       otpSentTo,
       devCode: extra.devCode,
       error: extra.error,
@@ -378,6 +380,9 @@ adminNda.post('/nda/:id{[0-9]+}/godkend', async (c) => {
   if (body['hash'] !== ver.content_hash) return detail(c, n, { error: 'Aftalen er ændret, siden du åbnede siden.', status: 400 });
   if (!name || !title) return fail('Skriv dit navn og din titel.');
   if (body['confirm1'] !== '1' || body['confirm2'] !== '1') return fail('Markér begge bekræftelser.');
+  const widget=await nativeWidget(c.env.DB,'nda',ver.id,ver.content_hash,'veyro',c.get('session')!.idHash,email,typeof body.signature_preview==='string'?body.signature_preview:'');
+  const selection=widget?.selection;
+  if (widget && (!selection || selection.name!==name)) return fail('Gennemse PDF’en med dit navn og din underskrift før godkendelse.');
   const otp = await checkOtp(c.env.DB, ver.id, 'veyro', email, typeof body['code'] === 'string' ? body['code'].trim() : '');
   if (otp === 'missing' || otp === 'expired') return detail(c, n, { error: 'Engangskoden er udløbet. Send en ny kode.', otpSentTo: null, status: 400 });
   if (otp === 'wrong') {
@@ -385,7 +390,7 @@ adminNda.post('/nda/:id{[0-9]+}/godkend', async (c) => {
     return fail('Engangskoden er forkert.');
   }
   const snap = parseSnapshot(ver)!;
-  const res = await approve(c.env.DB, n, ver, 'veyro', { name, title, company: snap.veyro.legal_name, email }, ver.content_hash!);
+  const res = await approve(c.env.DB, n, ver, 'veyro', { name, title, company: snap.veyro.legal_name, email }, ver.content_hash!,selection);
   if (res.activated) {
     const after = (await getNda(c.env.DB, n.id))!;
     const customer = await getCustomerById(c.env.DB, n.customer_id);
@@ -401,7 +406,7 @@ adminNda.get('/nda/:id{[0-9]+}/udkast.pdf', async (c) => {
   const n = await loadNda(c);
   if (!n) return notFound(c);
   const ver = await currentVersion(c.env.DB, n);
-  const pdf = await renderNdaPdf(await viewSnapshot(c.env, n, ver), ver.state === 'draft' ? null : ver, { final: false, hash: ver.content_hash });
+  const pdf = await nativeSignedPdf(c.env.DB,'nda',ver.id,ver.content_hash) ?? await renderNdaPdf(await viewSnapshot(c.env, n, ver), ver.state === 'draft' ? null : ver, { final: false, hash: ver.content_hash });
   return pdfResponse(pdf, pdfFilename(n, ver.version, '-UDKAST'), false);
 });
 

@@ -10,12 +10,14 @@ Gensidig fortrolighedsaftale mellem Veyro og kunden, bygget på "Veyro_fortrolig
 4. Begge parter godkender den samme version med verificeret login, to aktive afkrydsninger og en engangskode på e-mail. Metoden beskrives aldrig som MitID-underskrift eller bevis for tegningsret.
 5. Aftalen er aktiv ved den sidste godkendelse. Begge parter får en endelig kvittering med PDF, som gemmes i portalen og aldrig ændres.
 
+Ved afsendelse fra **Salg og kunder → Aftaler → NDA** vælger Veyro en kontaktperson og gennemser PDF’en. Parterne kan tegne eller uploade deres underskrift. Første godkendelse kan ses på aftalen, mens den afventer den anden part.
+
 Ændres noget efter den første godkendelse, oprettes en ny version, som begge parter skal godkende. En aktiv aftale kan ikke ændres (også spærret med triggere i databasen).
 
 ## Roller
 
 - `ADMIN_EMAILS`: kan oprette, sende, følge, gensende mails, behandle ophør og anmodninger og oprette skabelonversioner.
-- `NDA_SIGNERS` (wrangler.toml): må desuden godkende på Veyros vegne. Tom i produktion, indtil Veyro beslutter, hvem der må.
+- `NDA_SIGNERS` (wrangler.toml): må desuden godkende på Veyros vegne. Godkenderen skal også have adminadgang.
 
 ## Ophør, sletning og tilbagelevering
 

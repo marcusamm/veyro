@@ -1,3 +1,4 @@
+import { nativeSignedPdf } from './agreement-native-evidence';
 // PDF'er og mails for fortrolighedsaftaler. PDF'erne laves udelukkende ud fra den gemte version (snapshot),
 // så en senere ændring af standardskabelonen eller hjemmesiden aldrig ændrer en eksisterende aftale.
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -85,13 +86,14 @@ function approvalBlock(w: Writer, heading: string, v: VersionRow | null, party: 
 export async function renderNdaPdf(
   snap: Snapshot,
   v: VersionRow | null,
-  opts: { final: boolean; hash: string | null; sample?: boolean },
+  opts: { final: boolean; hash: string | null; sample?: boolean; forSigning?: boolean },
 ): Promise<Uint8Array> {
   const title = opts.sample ? `Fortrolighedsaftale, skabelon ${snap.template_version}` : `Fortrolighedsaftale ${snap.number} version ${snap.version}`;
   const effective = v?.customer_approved_at && v?.veyro_approved_at ? Math.max(v.customer_approved_at, v.veyro_approved_at) : null;
-  const { doc, font, bold } = await newDoc(opts.final ? title : opts.sample ? `SKABELON – ${title}` : `UDKAST – ${title}`, opts.final ? effective : null);
+  const { doc, font, bold } = await newDoc(opts.final || opts.forSigning ? title : opts.sample ? `SKABELON – ${title}` : `UDKAST – ${title}`, opts.final ? effective : null);
   const footer = opts.final
     ? `${title} · Godkendt af begge parter · SHA-256 ${opts.hash ?? ''}`
+    : opts.forSigning ? `${title} · Aftaledokument`
     : opts.sample
       ? `SKABELON – IKKE EN GYLDIG AFTALE · ${title}`
       : `UDKAST – IKKE GODKENDT · ${title}${snap.test ? ` · ${snap.test.toUpperCase()}` : ''}`;
@@ -107,7 +109,7 @@ export async function renderNdaPdf(
   if (snap.test) w.stamp(`${snap.test.toUpperCase()}: TESTDOKUMENT – IKKE GYLDIGT`);
   if (opts.sample)
     w.stamp('SKABELON – IKKE EN GYLDIG AFTALE. Felterne i [klammer] udfyldes i kundeportalen, og aftalen gælder først, når begge parter har godkendt den.');
-  else if (!opts.final) w.stamp('UDKAST – IKKE GODKENDT. Aftalen er først gældende, når begge parter har godkendt den samme version.');
+  else if (!opts.final && !opts.forSigning) w.stamp('UDKAST – IKKE GODKENDT. Aftalen er først gældende, når begge parter har godkendt den samme version.');
 
   w.heading('Aftalens parter');
   w.para('Veyro', { bold: true, size: 10 });
@@ -143,12 +145,13 @@ export async function renderNdaPdf(
 
   w.y -= 4;
   w.need(200);
-  approvalBlock(w, 'For Veyro', v, 'veyro', { name: '', title: '', company: snap.veyro.legal_name });
-  approvalBlock(w, 'For kunden eller samarbejdspartneren', v, 'kunde', {
+  if (!opts.forSigning) approvalBlock(w, 'For Veyro', v, 'veyro', { name: '', title: '', company: snap.veyro.legal_name });
+  if (!opts.forSigning) approvalBlock(w, 'For kunden eller samarbejdspartneren', v, 'kunde', {
     name: snap.customer_approver.name,
     title: snap.customer_approver.title,
     company: snap.customer.company_name,
   });
+  if (opts.forSigning) w.para('Underskrifterne registreres på aftalens underskriftsside.');
   w.heading('Aftalens gyldighed');
   if (effective) {
     w.kv('Ikrafttræden', `${fmtTime(effective)} (tidspunktet for den sidste godkendelse)`);
@@ -161,7 +164,7 @@ export async function renderNdaPdf(
   }
   w.kv('Skabelon', `Version ${snap.template_version}`);
   if (opts.hash) w.kv('Indholdets SHA-256', opts.hash);
-  w.para(
+  if (!opts.forSigning) w.para(
     'Godkendelsen er sket digitalt i Veyros kundeportal med verificeret login og en engangskode sendt til den indloggede e-mail. Det er ikke en MitID-underskrift og ikke dokumentation for tegningsret; godkenderne har selv bekræftet at være bemyndigede.',
     { size: 8.5, color: MUTED },
   );
@@ -284,7 +287,7 @@ export async function ensureFinalDocument(db: D1Database, nda: NdaRow): Promise<
   const v = await approvedVersion(db, nda.id);
   const snap = v ? parseSnapshot(v) : null;
   if (!v || !snap || !v.content_hash) return null;
-  const pdf = await renderNdaPdf(snap, v, { final: true, hash: v.content_hash });
+  const pdf = await nativeSignedPdf(db,'nda',v.id,v.content_hash) ?? await renderNdaPdf(snap, v, { final: true, hash: v.content_hash });
   await db
     .prepare('INSERT OR IGNORE INTO nda_documents (nda_id, version_id, kind, sha256, pdf, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(nda.id, v.id, 'final', await bytesHash(pdf), pdf, nowSec())
@@ -494,7 +497,7 @@ async function buildMail(env: Env, m: MailRow): Promise<Built | null> {
           ? 'Aftalen AFVENTER VEYRO og er ikke gældende endnu. Den træder i kraft, når Veyro også har godkendt den samme version. Du får en endelig kvittering med hele aftalen som PDF, når det sker.'
           : 'Begge parter har nu godkendt aftalen. Du får en endelig kvittering med PDF i en separat mail.',
       ],
-      [...base, ['Din godkendelse', fmtTime(sent.customer_approved_at)], ['Status', STATUS_LABEL[nda.status]]],
+      [...base, ['Din godkendelse', fmtTime(sent.customer_approved_at)], ['Godkendelsesmetode', sent.customer_method || 'Ikke registreret'], ['Status', STATUS_LABEL[nda.status]]],
       link,
     );
   }
@@ -521,6 +524,8 @@ async function buildMail(env: Env, m: MailRow): Promise<Built | null> {
         ...base,
         ['Kundens godkendelse', `${sent.customer_name}, ${sent.customer_title} – ${fmtTime(sent.customer_approved_at)}`],
         ['Veyros godkendelse', `${sent.veyro_name}, ${sent.veyro_title} – ${fmtTime(sent.veyro_approved_at)}`],
+        ['Kundens metode', sent.customer_method || 'Ikke registreret'],
+        ['Veyros metode', sent.veyro_method || 'Ikke registreret'],
         ['Ikrafttræden', fmtTime(nda.effective_at)],
       ],
       m.recipient === snap.veyro.contact_email ? adminLink : link,

@@ -36,16 +36,17 @@ export function flash(key: string | undefined): H | '' {
 
 // ---------------- Login ----------------
 
-export function loginPage(args: { csrf: string; error?: string; email?: string; info?: H | '' }): H {
+export function loginPage(args: { csrf: string; next?: string | null; error?: string; email?: string; info?: H | '' }): H {
   return html`<div class="narrow stack-lg">
   <div>
     <h1>Log ind</h1>
-    <p class="lead">Skriv din e-mail. Bruger din virksomhed et system fra Veyro, sender vi dig videre dertil. Ellers får du et link til kundepanelet, så du kan logge ind uden adgangskode.</p>
+    <p class="lead">${args.next ? 'Brug den mailadresse, som modtog invitationen. Dit loginlink åbner aftalen i kundepanelet.' : 'Skriv din e-mail. Bruger din virksomhed et system fra Veyro, sender vi dig videre dertil. Ellers får du et link til kundepanelet, så du kan logge ind uden adgangskode.'}</p>
   </div>
   ${args.info ?? ''}
   ${args.error ? alert('err', args.error) : ''}
   <form method="post" action="/login" class="card stack" novalidate>
     ${csrfField(args.csrf)}
+    ${args.next ? html`<input type="hidden" name="next" value="${args.next}">` : ''}
     <div class="field">
       <label for="email">E-mail</label>
       <input id="email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254"

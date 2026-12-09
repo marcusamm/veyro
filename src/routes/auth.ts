@@ -11,17 +11,23 @@ import { chooseSystemPage, flash, linkInvalidPage, loginPage, loginSentPage, sig
 
 const auth = new Hono<AppEnv>();
 
+function agreementReturn(raw: unknown) {
+  return typeof raw === 'string' && /^\/konto\/(?:nda\/[1-9]\d{0,14}|fuldmagter\/[1-9]\d{0,14}\/oversigt)$/.test(raw) ? raw : null;
+}
+
 auth.get('/login', async (c) => {
-  if (c.get('session')) return c.redirect('/konto', 303);
-  return render(c, 'Log ind', loginPage({ csrf: c.get('csrf'), info: flash(c.req.query('besked')) }));
+  const next = agreementReturn(c.req.query('next'));
+  if (c.get('session')) return c.redirect(next || '/konto', 303);
+  return render(c, 'Log ind', loginPage({ csrf: c.get('csrf'), next, info: flash(c.req.query('besked')) }));
 });
 
 auth.post('/login', async (c) => {
   const body = await c.req.parseBody();
+  const next = agreementReturn(body.next);
   const email = normalizeEmail(body['email']);
   if (!email) {
     const raw = typeof body['email'] === 'string' ? body['email'].slice(0, 254) : '';
-    return render(c, 'Log ind', loginPage({ csrf: c.get('csrf'), email: raw, error: 'Indtast en gyldig e-mailadresse.' }), {
+    return render(c, 'Log ind', loginPage({ csrf: c.get('csrf'), next, email: raw, error: 'Indtast en gyldig e-mailadresse.' }), {
       status: 400,
     });
   }
@@ -35,7 +41,7 @@ auth.post('/login', async (c) => {
     return render(
       c,
       'Log ind',
-      loginPage({ csrf: c.get('csrf'), email, error: 'For mange forsøg. Vent 15 minutter, og prøv igen.' }),
+      loginPage({ csrf: c.get('csrf'), next, email, error: 'For mange forsøg. Vent 15 minutter, og prøv igen.' }),
       { status: 429 },
     );
   }
@@ -44,7 +50,7 @@ auth.post('/login', async (c) => {
 
   // Kundelogin: bruger e-mailen et kundesystem (fx ek.veyro.dk), sendes man videre dertil.
   // Med flere systemer, eller også en konto her, vælger man selv. "kundepanel=1" er det valg.
-  if (body['kundepanel'] !== '1') {
+  if (!next && body['kundepanel'] !== '1') {
     const systemer = await findKundeSystemer(c.env, email);
     if (systemer.length === 1 && !allowed && kanRedirecte(systemer[0]!)) {
       return c.redirect(systemLoginUrl(systemer[0]!, email), 303);
@@ -56,7 +62,7 @@ auth.post('/login', async (c) => {
 
   let devLink: string | null = null;
   if (allowed) {
-    const token = await createLoginToken(c.env, email);
+    const token = await createLoginToken(c.env, email, { next });
     const link = `${c.env.APP_URL.replace(/\/+$/, '')}/login/bekraeft?token=${encodeURIComponent(token)}`;
     if (c.env.RESEND_API_KEY) {
       // Sendes i baggrunden, så svartiden ikke afslører, om e-mailen findes.

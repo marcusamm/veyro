@@ -3,7 +3,7 @@
 Kunder giver Veyro fuldmagt i kundeportalen under **Aftaler og dokumenter → Fuldmagter** (`/konto/fuldmagter`).
 Veyro administrerer dem i admin under **Fuldmagter** (`/admin/fuldmagter`).
 
-> **Status: udkast.** Fuldmagtsteksten (`src/lib/poa.ts`), godkendelsesmetoden og opbevaringspolitikken
+> **Ved første opsætning.** Fuldmagtsteksten (`src/lib/poa.ts`), godkendelsesmetoden og opbevaringspolitikken
 > (`src/lib/poa-policy.ts`) skal gennemgås af Veyro, før funktionen tages i officiel brug. Indtil da er
 > siden kun åben for pilotkunder, og skærme og PDF'er er mærket "Udkast".
 

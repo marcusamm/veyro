@@ -1,3 +1,5 @@
+import type { NativeWidget } from '../lib/agreement-native-evidence';
+import { nativeSignatureControls } from './agreement-signing';
 // Visninger for fuldmagter: kundens side "Fuldmagter" og Veyros administration.
 import { html } from 'hono/html';
 import { formatDateTime, formatKr } from '../lib/format';
@@ -329,6 +331,7 @@ export function poaDocument(s: Snapshot): H {
 // ---------------- Kunde: oversigt og godkendelse ----------------
 
 export function poaReviewPage(args: {
+  native?:NativeWidget|null;
   csrf: string;
   poa: PoaRow;
   snap: Snapshot;
@@ -357,6 +360,7 @@ export function poaReviewPage(args: {
           <form method="post" action="${BASE}/${poa.id}/godkend" class="stack" novalidate>
             ${csrfField(args.csrf)}
             <input type="hidden" name="hash" value="${args.hash}">
+            ${nativeSignatureControls(args.native)}
             ${CONFIRMATIONS.map(
               (c, i) => html`<label class="check confirm-check"><input type="checkbox" name="confirm${i + 1}" value="1" required><span>${c}</span></label>`,
             )}
@@ -366,7 +370,7 @@ export function poaReviewPage(args: {
             </div>
             <p class="hint">Godkendelsen registreres med dit login, tidspunktet, metoden og den præcise tekst. Metoden bekræfter adgang til din e-mail. Den er ikke en MitID-signatur og dokumenterer ikke tegningsret.</p>
             <div class="row">
-              <button class="btn btn-accent" type="submit" data-loading="Godkender …">Godkend fuldmagt</button>
+              <button class="btn btn-accent" type="submit" data-loading="Godkender …" ${args.native && !args.native.selection?'disabled':''}>${args.native?'Underskriv dokument':'Godkend fuldmagt'}</button>
             </div>
           </form>
           <form method="post" action="${BASE}/${poa.id}/kode" class="inline">${csrfField(args.csrf)}<input type="hidden" name="hash" value="${args.hash}"><button class="linkbtn small" type="submit">Send en ny kode</button></form>`
@@ -623,6 +627,7 @@ export function adminPoaListPage(args: {
 }
 
 export function adminPoaDetailPage(args: {
+  native?:NativeWidget|null;
   csrf: string;
   poa: AdminPoaRow;
   snap: Snapshot | null;
@@ -668,7 +673,7 @@ export function adminPoaDetailPage(args: {
       <div class="row">
         ${poa.status !== 'draft' ? html`<a class="btn btn-secondary" href="${ADMIN}/${id}/pdf">Download PDF</a><a class="btn btn-secondary" href="${ADMIN}/${id}/pdf?original=1">Oprindeligt dokument</a>` : ''}
         ${poa.status === 'pending' && poa.deletion_status === 'none'
-          ? html`<form method="post" action="${ADMIN}/${id}/accepter" data-confirm="Acceptér fuldmagten på Veyros vegne? Den bliver aktiv med det samme.">${csrfField(args.csrf)}<button class="btn btn-accent" type="submit">Acceptér på Veyros vegne</button></form>`
+          ? html`<form method="post" action="${ADMIN}/${id}/accepter" data-confirm="Acceptér fuldmagten på Veyros vegne? Den bliver aktiv med det samme.">${csrfField(args.csrf)}${nativeSignatureControls(args.native)}<button class="btn btn-accent" type="submit" ${args.native && !args.native.selection?'disabled':''}>${args.native?'Underskriv dokument':'Acceptér på Veyros vegne'}</button></form>`
           : ''}
       </div>
     </section>

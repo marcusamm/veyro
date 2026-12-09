@@ -1,3 +1,4 @@
+import { nativeWidget } from '../lib/agreement-native-evidence';
 // Veyros administration af fuldmagter (/admin/fuldmagter). Kun e-mails i ADMIN_EMAILS.
 // Medarbejdere kan se, acceptere, registrere handlinger og behandle sletning, men aldrig ændre en godkendt fuldmagt.
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -150,7 +151,7 @@ async function detail(c: Context<AppEnv>, id: number, extra: { error?: string | 
   return render(
     c,
     `Fuldmagt ${poa.number}`,
-    adminPoaDetailPage({ csrf: c.get('csrf'), poa, snap: parseSnapshot(poa), events, mails, actions, tasks, requests, hasActions, ...extra }),
+    adminPoaDetailPage({ native:await nativeWidget(c.env.DB,'poa',id,poa.content_hash,'veyro',c.get('session')!.idHash,who(c),c.req.query('signatur')), csrf: c.get('csrf'), poa, snap: parseSnapshot(poa), events, mails, actions, tasks, requests, hasActions, ...extra }),
     { ...opts, status },
   );
 }
@@ -190,7 +191,11 @@ adminPoa.get('/fuldmagter/:id/pdf', async (c) => {
 
 adminPoa.post('/fuldmagter/:id/accepter', async (c) => {
   const id = idOf(c);
-  if (!(await acceptByVeyro(c.env.DB, id, who(c)))) return c.redirect(`${BASE}/${id}?fejl=1`, 303);
+  const pending=await getPoa(c.env.DB,id);
+  const body=await c.req.parseBody();
+  const widget=pending ? await nativeWidget(c.env.DB,'poa',id,pending.content_hash,'veyro',c.get('session')!.idHash,who(c),typeof body.signature_preview==='string'?body.signature_preview:'') : null;
+  if (widget && !widget.selection) return detail(c,id,{error:'Gennemse PDF’en med din underskrift før godkendelse.'},400);
+  if (!(await acceptByVeyro(c.env.DB, id, who(c),widget?.selection))) return c.redirect(`${BASE}/${id}?fejl=1`, 303);
   const p = (await getPoa(c.env.DB, id))!;
   await currentDocument(c.env.DB, p);
   const snap = parseSnapshot(p);

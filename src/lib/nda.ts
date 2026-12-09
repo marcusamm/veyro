@@ -1,3 +1,4 @@
+import { confirmNativeEvidence, nativeEvidenceGate, type NativeSelection } from './agreement-native-evidence';
 // Digitale fortrolighedsaftaler (NDA) mellem Veyro og kunden. Se docs/FORTROLIGHEDSAFTALER.md.
 // Al adgangskontrol sker på serveren: kunden slår kun op med sit eget kunde-id, og Veyros godkendelse kræver rollen i NDA_SIGNERS.
 import type { Env } from '../env';
@@ -723,17 +724,19 @@ export interface ApproveResult {
  * Registrerer én parts godkendelse af den præcise version (kontrolleret med hash).
  * Aftalen bliver aktiv, når begge parter har godkendt; ikrafttræden er tidspunktet for den sidste godkendelse.
  */
-export async function approve(db: D1Database, nda: NdaRow, ver: VersionRow, party: Party, who: Approver, hash: string): Promise<ApproveResult> {
+export async function approve(db: D1Database, nda: NdaRow, ver: VersionRow, party: Party, who: Approver, hash: string, selection?:NativeSelection|null): Promise<ApproveResult> {
   const now = nowSec();
   const p = party === 'kunde' ? 'customer' : 'veyro';
-  const r = await db
-    .prepare(
+  const gate = nativeEvidenceGate('nda',ver.id,hash,p,selection);
+  const method = approvalMethodText(who.email)+(selection?(selection.method==='drawn'?' · tegnet underskrift':' · uploadet underskriftsbillede'):'');
+  const [result] = await db.batch([db.prepare(
       `UPDATE nda_versions SET ${p}_name = ?, ${p}_title = ?, ${p}_company = ?, ${p}_email = ?, ${p}_method = ?, ${p}_approved_at = ?, updated_at = ?
-       WHERE id = ? AND nda_id = ? AND state = 'sent' AND content_hash = ? AND ${p}_approved_at IS NULL`,
-    )
-    .bind(who.name, who.title, who.company, who.email, approvalMethodText(who.email), now, now, ver.id, nda.id, hash)
-    .run();
-  const recorded = (r.meta.changes ?? 0) > 0;
+       WHERE id = ? AND nda_id = ? AND state = 'sent' AND content_hash = ? AND ${p}_approved_at IS NULL
+         AND EXISTS (SELECT 1 FROM ndas n WHERE n.id=nda_versions.nda_id AND n.current_version=nda_versions.version
+           AND n.deletion_status='none' AND n.status IN ('awaiting_customer','awaiting_veyro'))${gate.sql}`,
+    ).bind(who.name,who.title,who.company,who.email,method,now,now,ver.id,nda.id,hash,...gate.values),
+    ...(selection ? [confirmNativeEvidence(db,selection,now)] : [])]);
+  const recorded = !!result?.meta.changes;
   if (recorded) {
     await db.batch([
       db.prepare('DELETE FROM nda_otps WHERE version_id = ? AND party = ?').bind(ver.id, party),
@@ -745,8 +748,8 @@ export async function approve(db: D1Database, nda: NdaRow, ver: VersionRow, part
   if (v.customer_approved_at && v.veyro_approved_at) {
     const effective = Math.max(v.customer_approved_at, v.veyro_approved_at);
     const a = await db
-      .prepare("UPDATE ndas SET status = 'active', effective_at = ?, updated_at = ? WHERE id = ? AND status IN ('awaiting_customer', 'awaiting_veyro')")
-      .bind(effective, now, nda.id)
+      .prepare("UPDATE ndas SET status = 'active', effective_at = ?, updated_at = ? WHERE id = ? AND current_version = ? AND deletion_status = 'none' AND status IN ('awaiting_customer', 'awaiting_veyro')")
+      .bind(effective, now, nda.id, ver.version)
       .run();
     activated = (a.meta.changes ?? 0) > 0;
     if (activated) {
@@ -757,7 +760,7 @@ export async function approve(db: D1Database, nda: NdaRow, ver: VersionRow, part
     }
   } else if (recorded) {
     const status: NdaStatus = v.customer_approved_at ? 'awaiting_veyro' : 'awaiting_customer';
-    await db.prepare("UPDATE ndas SET status = ?, updated_at = ? WHERE id = ? AND status IN ('awaiting_customer', 'awaiting_veyro')").bind(status, now, nda.id).run();
+    await db.prepare("UPDATE ndas SET status = ?, updated_at = ? WHERE id = ? AND current_version = ? AND deletion_status = 'none' AND status IN ('awaiting_customer', 'awaiting_veyro')").bind(status, now, nda.id, ver.version).run();
   }
   const after = (await getNda(db, nda.id))!;
   return { recorded, activated, status: after.status };
