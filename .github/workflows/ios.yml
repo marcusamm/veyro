@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   simulator:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 25
     outputs:
       release_tag: ${{ steps.version.outputs.tag }}
