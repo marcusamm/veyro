@@ -22,3 +22,9 @@ enabled = false
 [vars]
 # Set to 0 to display the maintenance page.
 WEBMAIL_ENABLED = "1"
+
+# Only the private calendar entry point can read calendar data.
+[[services]]
+binding = "MAIL_CALENDAR"
+service = "veyro-mail-calendar"
+entrypoint = "MailCalendar"

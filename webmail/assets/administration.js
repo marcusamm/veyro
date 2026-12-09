@@ -15,7 +15,8 @@ let listRequest = 0;
 let editing = null;
 let saving = false;
 
-async function request(path, data) {
+const desktopLogin = window.createDesktopMailLogin?.(new URL('./', location.href).pathname);
+async function request(path, data, retried = false) {
   const options = {cache: 'no-store', credentials: 'same-origin'};
   if (data !== undefined) {
     options.method = 'POST';
@@ -24,6 +25,15 @@ async function request(path, data) {
   }
   const response = await fetch('api/' + path, options);
   const json = await response.json().catch(() => ({}));
+  if (response.status === 401 && desktopLogin && !retried) {
+    const restored = await desktopLogin.restore();
+    if (restored && (!signedInEmail || signedInEmail === restored.email)) {
+      csrf = restored.csrfToken;
+      if (path === 'session') return restored;
+      if (data === undefined) return request(path, data, true);
+      throw new Error('Appen er forbundet igen. Prøv handlingen igen.');
+    }
+  }
   if (!response.ok) {
     const err = new Error(json.error || 'Vi kunne ikke hente et svar fra mailserveren.');
     err.status = response.status;

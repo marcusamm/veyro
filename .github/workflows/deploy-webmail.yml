@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'webmail/**'
+      - 'src/aj/workshop-access.ts'
       - 'ios/**'
       - '.github/workflows/ios.yml'
       - 'scripts/ios-beta-release.sh'
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - 'webmail/**'
+      - 'src/aj/workshop-access.ts'
       - 'ios/**'
       - '.github/workflows/ios.yml'
       - 'scripts/ios-beta-release.sh'
@@ -90,7 +92,7 @@ jobs:
           docker run --rm --init --ipc=host --pull=never \
             --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/repo,readonly" --workdir /repo \
             "$PLAYWRIGHT_IMAGE" node --test webmail/context-menu.browser.mjs webmail/rich-layout.browser.mjs \
-              webmail/compose-attachments.browser.mjs webmail/mail-notifications.browser.mjs webmail/browser-accounts.browser.mjs webmail/external-accounts.browser.mjs webmail/administration.browser.mjs webmail/ai-consent.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs
+              webmail/compose-attachments.browser.mjs webmail/mail-notifications.browser.mjs webmail/browser-accounts.browser.mjs webmail/external-accounts.browser.mjs webmail/administration.browser.mjs webmail/ai-consent.browser.mjs webmail/mobile-login.browser.mjs webmail/team.browser.mjs webmail/calendar.browser.mjs
       - run: npm ci --prefix webmail/desktop --ignore-scripts --no-audit --no-fund
       - name: Kontrollér desktopkontoernes brugerflade
         timeout-minutes: 10
@@ -119,6 +121,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VEYRO_GOOGLE_WEB_OAUTH: ${{ secrets.VEYRO_GOOGLE_WEB_OAUTH }}
           VEYRO_MICROSOFT_WEB_OAUTH: ${{ secrets.VEYRO_MICROSOFT_WEB_OAUTH }}
+      - name: Udgiv kalenderen internt før webmail
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          npx wrangler d1 migrations apply DB --remote --config webmail/calendar/wrangler.toml
+          npx wrangler deploy --config webmail/calendar/wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Udgiv webmail
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: npx wrangler deploy --config webmail/wrangler.toml
@@ -188,6 +198,10 @@ jobs:
             [[ "$result" == 405 ]] || return 1
             result=$("${fetch[@]}" -o /dev/null -w '%{http_code}' "$base/api/recovery/request") || return 1
             [[ "$result" == 405 ]] || return 1
+            result=$("${fetch[@]}" -o "$page" -w '%{http_code}' "$base/calendar") || return 1
+            [[ "$result" == 200 ]] && grep -iq 'kalender' "$page" || return 1
+            result=$("${fetch[@]}" -o /dev/null -w '%{http_code}' "$base/api/calendar") || return 1
+            [[ "$result" == 401 ]] || return 1
             for path in /forhaandsvisning /forhaandsvisning/ /SOGo/ /SOGo/so/; do
               result=$("${fetch[@]}" -o "$page" -w '%{http_code} %{redirect_url}' "$base$path") || return 1
               [[ "$result" == "308 $base/" ]] || return 1
@@ -212,6 +226,6 @@ jobs:
           for asset in forhaandsvisning.js forhaandsvisning.css; do
             [[ "$("${fetch[@]}" -o /dev/null -w '%{http_code}' "$base/$asset")" == 404 ]] || { echo "$asset er stadig offentligt"; exit 1; }
           done
-          for asset in inbox.js inbox.css webmail.css theme.js theme.css favicon.svg manrope.woff2 message-frame.js team.js team.css; do
+          for asset in inbox.js inbox.css webmail.css theme.js theme.css favicon.svg manrope.woff2 message-frame.js team.js team.css calendar.js calendar.css; do
             [[ "$("${fetch[@]}" -o "$page" -w '%{http_code}' "$base/$asset")" == 200 && -s "$page" ]] || { echo "Mangler $asset"; exit 1; }
           done

@@ -62,6 +62,7 @@
   }
   const external = scopedSlot?.[1] === 'e';
   const mailboxRoot = location.pathname;
+  const desktopLogin = !external && window.createDesktopMailLogin?.(mailboxRoot);
   for (const link of document.querySelectorAll('a[data-mailbox-page]')) {
     if (external) link.hidden = true;
     else link.setAttribute('href', mailboxRoot + link.getAttribute('href'));
@@ -120,7 +121,8 @@
     }
   }
   function message(error) {
-    return error instanceof ApiError ? error.message : 'Forbindelsen blev afbrudt. Kontrollér din forbindelse.';
+    return error instanceof ApiError || (desktopLogin && error instanceof Error && Number.isInteger(error.status))
+      ? error.message : 'Forbindelsen blev afbrudt. Kontrollér din forbindelse.';
   }
   async function api(path, options = {}) {
     const {body, signal, idempotencyKey, method = 'GET'} = options;
@@ -136,7 +138,16 @@
       credentials: anonymous ? 'omit' : 'same-origin', cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body)});
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 401 && current && session === current && path !== 'login') loggedOut('Din session er udløbet. Log ind igen.');
+      if (response.status === 401 && path !== 'login' && !anonymous && current === session && !options.restored) {
+        const renewed = desktopLogin ? await desktopLogin.restore() : null;
+        if (renewed && current === session && (!current || renewed.email === current.email)) {
+          if (current) current.csrfToken = renewed.csrfToken;
+          if (path === 'session') return renewed;
+          if (method === 'GET' || path === 'logout') return api(path, {...options, restored:true});
+          throw new ApiError('Appen er forbundet igen. Prøv handlingen igen.', 409);
+        }
+        if (current && session === current) loggedOut('Din session er udløbet. Log ind igen.');
+      }
       throw new ApiError(typeof data.error === 'string' ? data.error : 'Postkassen kunne ikke behandle anmodningen.',
         response.status, data.loginRequired === true);
     }
@@ -203,7 +214,8 @@
     byId('external-password').value = '';
     byId('external-remember').checked = false;
     byId('password').value = '';
-    byId('remember-me').checked = false;
+    byId('remember-me').checked = !!desktopLogin;
+    if (desktopLogin) byId('remember-hint').textContent = 'Husk denne computer, indtil du logger ud.';
     revealPassword(false);
     document.title = 'Log ind · Veyro Mail';
     setError(external ? 'external-error' : 'login-error', reason ||
@@ -257,7 +269,12 @@
     if (button.disabled) return;
     button.disabled = true; setError('login-error'); setError('login-status');
     try {
-      loggedIn(await api('login', {method: 'POST', body: {email: byId('email').value.trim(), password: byId('password').value, rememberMe: byId('remember-me').checked}}));
+      const credentials = {email:byId('email').value.trim(), password:byId('password').value};
+      const remember = byId('remember-me').checked;
+      const result = desktopLogin ? await desktopLogin.login(credentials, remember)
+        : await api('login', {method:'POST', body:{...credentials, rememberMe:remember}});
+      loggedIn(result);
+      if (desktopLogin && remember && !result.deviceId) notify('Du er logget ind for denne session. Vedvarende login afventer en serveropdatering.');
       sessionChanges?.postMessage('changed');
     }
     catch (error) { setError('login-error', message(error)); }
@@ -390,7 +407,11 @@
     if (hasDraft() && !confirm('Log ud og kassér din åbne kladde?')) return;
     const button = byId('sign-out');
     button.disabled = true;
-    try { await api('logout', {method: 'POST', body: {}}); sessionChanges?.postMessage('changed'); loggedOut(); byId(external ? 'provider' : 'email').focus(); }
+    try {
+      await api('logout', {method:'POST', body:{}});
+      if (desktopLogin) await desktopLogin.forget();
+      sessionChanges?.postMessage('changed'); loggedOut(); byId(external ? 'provider' : 'email').focus();
+    }
     catch (error) { if (session) notify(message(error)); }
     finally { button.disabled = false; }
   };
@@ -454,7 +475,8 @@
           if (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)) roots.push('/' + kind + '/' + id + '/');
         }
       }
-      const others = roots.filter(root => root !== mailboxRoot);
+      const savedRoots = desktopLogin ? await desktopLogin.roots() : [];
+      const others = [...new Set([...roots, ...savedRoots])].filter(root => root !== mailboxRoot);
       let unavailable = false;
       if (owner && roots.includes(mailboxRoot)) {
         try { await verifyCurrentMailbox(owner, request.signal); }
@@ -465,9 +487,15 @@
         const verified = await Promise.all(others.slice(start, start + 4).map(async root => {
           try {
             const result = await fetch(root + 'api/session', options);
-            if (result.status === 401) return;
-            if (!result.ok) throw new Error();
-            const data = await result.json();
+            let data;
+            if (result.status === 401) {
+              if (!savedRoots.includes(root) || request.signal.aborted) return;
+              data = await window.createDesktopMailLogin(root)?.restore();
+              if (!data) return;
+            } else {
+              if (!result.ok) throw new Error();
+              data = await result.json();
+            }
             if (typeof data.email !== 'string' || !data.email.trim() || root.startsWith('/e/') !== (data.external === true))
               throw new Error();
             return {root, email: data.email};

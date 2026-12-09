@@ -11,14 +11,26 @@
   function notice(text) { $('notice').textContent = text; $('notice').hidden = false; clearTimeout(noticeTimer); noticeTimer = setTimeout(() => $('notice').hidden = true, 6000); }
   function error(id, text = '') { $(id).textContent = text; $(id).hidden = !text; }
   function signedOut() { clearInterval(timer); clearTimeout(noticeTimer); sessionEpoch++; editorEpoch++; sequence++; messagesRequest++; postsRequest++; filesRequest++; current = null; sendAttempts.clear(); session = null; team = null; drafts.clear(); displayed = []; posts = []; files = []; $('message-text').value = ''; $('post-form').reset(); document.querySelectorAll('dialog[open]').forEach(d => d.close()); ['messages','posts','files','people','channels','directs','post-files','conversation-members','identity','company','chat-subtitle','notice'].forEach(id => $(id).replaceChildren()); $('notice').hidden=true; $('chat-title').textContent='Generelt'; $('conversation-form').reset(); $('channel-form').reset(); $('team').hidden = true; $('loading').hidden = false; $('loading-text').textContent = 'Log ind i Veyro Mail for at åbne din virksomhed.'; $('login-link').hidden = false; }
-  async function api(path, body) {
+  const desktopLogin = window.createDesktopMailLogin?.(new URL('./', location.href).pathname);
+  async function api(path, body, retried = false) {
     const epoch = sessionEpoch;
     const headers = {'Accept':'application/json'};
     if (body !== undefined) { headers['Content-Type'] = 'application/json'; headers['X-CSRF-Token'] = session?.csrfToken || ''; }
     const response = await fetch('api/' + path, {method:body === undefined ? 'GET' : 'POST',headers,body:body === undefined ? undefined : JSON.stringify(body),credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
     const result = await response.json().catch(() => ({error:'Serveren svarede uventet.'}));
     if (epoch !== sessionEpoch) throw new Error('Sessionen er ændret.');
-    if (response.status === 401) signedOut();
+    if (response.status === 401) {
+      const owner = session;
+      const renewed = !retried && desktopLogin ? await desktopLogin.restore() : null;
+      if (epoch !== sessionEpoch) throw new Error('Sessionen er ændret.');
+      if (renewed && (!owner || renewed.email === owner.email)) {
+        if (owner) owner.csrfToken = renewed.csrfToken;
+        if (path === 'session') return renewed;
+        if (body === undefined) return api(path, body, true);
+        throw new Error('Appen er forbundet igen. Prøv handlingen igen.');
+      }
+      signedOut();
+    }
     if (!response.ok) throw new Error(result.error || 'Handlingen kunne ikke gennemføres. Prøv igen.');
     return result;
   }

@@ -40,7 +40,7 @@ async function administration(t, {operator = true, mobile = false, tenant = fals
     if (!path.startsWith('/api/')) {
       const file = path === '/administration' ? 'administration.html' : path.slice(1);
       const mime = {html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2'};
-      assert.ok(['theme.css', 'theme.js', 'administration.html','administration.css','administration.js','favicon.svg','manrope.woff2'].includes(file));
+      assert.ok(['theme.css', 'theme.js', 'device-login.js', 'administration.html','administration.css','administration.js','favicon.svg','manrope.woff2'].includes(file));
       const body = await readFile(new URL('./assets/' + file, import.meta.url));
       return route.fulfill({body, contentType:mime[file.split('.').pop()]});
     }
