@@ -3,6 +3,7 @@ import type { AppEnv, Env } from '../env';
 import { getSettings, getStaff, readiness } from './store';
 import api from './api';
 import { adminPage, adminCss, adminJs } from './admin-view';
+import { testDriveCustomerHtml, testDriveCustomerJs, testDriveCustomerCss } from './test-drive-customer';
 import { js } from './client';
 import { cookiePolicy, privacyPolicy } from './privacy';
 import { bookingTerms } from './booking-terms';
@@ -30,7 +31,7 @@ app.use('*', async (c, next) => {
   c.header('Cache-Control', c.res.headers.get('Content-Type')?.startsWith('text/html') ? 'no-store, no-transform' : 'no-store');
   const url = new URL(c.req.url);
   if (url.protocol === 'https:') c.header('Strict-Transport-Security', isWorkshopApex(url.hostname) ? 'max-age=31536000' : 'max-age=31536000; includeSubDomains');
-  if (c.req.path.startsWith('/api') || c.req.path.startsWith('/admin') || c.req.path.startsWith('/booking/aftale') || !publicAjOrigin(url.hostname)) c.header('X-Robots-Tag', 'noindex, nofollow');
+  if (c.req.path.startsWith('/api') || c.req.path.startsWith('/admin') || c.req.path.startsWith('/booking/aftale') || c.req.path === '/koereseddel' || !publicAjOrigin(url.hostname)) c.header('X-Robots-Tag', 'noindex, nofollow');
 });
 app.use('*', async (c, next) => {
   const url = new URL(c.req.url);
@@ -41,11 +42,24 @@ app.use('*', async (c, next) => {
   }
   return c.redirect(origin + url.pathname + url.search, 308);
 });
+const testDrivePaths = ['/koereseddel', '/assets/aj-koereseddel.js', '/assets/aj-koereseddel.css',
+  '/api/koereseddel/*', '/api/admin/koeresedler/*'];
+for (const path of testDrivePaths) {
+  app.use(path, async (c, next) => {
+    if (c.env.AJ_TEST_DRIVES_ENABLED === 'true') return next();
+    return c.req.path.startsWith('/api/')
+      ? c.json({ error: 'Siden findes ikke.' }, 404)
+      : c.body(null, 404);
+  });
+}
 app.get('/healthz', c => c.text('ok'));
 app.get('/aj.css', c => c.body(css, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
 app.get('/aj.js', c => c.body(formValidation + js, 200, { 'Content-Type': 'text/javascript; charset=utf-8' }));
 app.get('/aj-admin.css', c => c.body(adminCss, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
 app.get('/aj-admin.js', c => c.body(formValidation + adminJs, 200, { 'Content-Type': 'text/javascript; charset=utf-8' }));
+app.get('/koereseddel', c => c.html(testDriveCustomerHtml));
+app.get('/assets/aj-koereseddel.js', c => c.body(testDriveCustomerJs, 200, { 'Content-Type': 'text/javascript; charset=utf-8' }));
+app.get('/assets/aj-koereseddel.css', c => c.body(testDriveCustomerCss, 200, { 'Content-Type': 'text/css; charset=utf-8' }));
 app.get('/aj-logo.png', c => c.env.ASSETS ? c.env.ASSETS.fetch(new Request(new URL('/aj/logo.png', c.req.url), c.req.raw)) : c.notFound());
 app.get('/favicon.svg', c => c.redirect('/aj-logo.png', 301));
 app.get('/favicon.ico', c => c.redirect('/aj-logo.png', 301));
@@ -64,7 +78,7 @@ async function canBook(env: Env): Promise<boolean> {
 type Page = {
   title: string;
   description: string;
-  content: (bookingReady: boolean) => string;
+  content: (bookingReady: boolean, env: Env) => string;
   noindex?: boolean;
   admin?: boolean;
 };
@@ -73,7 +87,7 @@ async function render(c: Context<AppEnv>, page: Page, status: 200 | 404 = 200) {
   const bookingReady = await canBook(c.env);
   const options = { bookingReady, noindex: page.noindex, admin: page.admin,
     canonicalOrigin: publicAjOrigin(new URL(c.req.url).hostname) };
-  return c.html(shell(c.req.path, page.title, page.description, page.content(bookingReady), options), status);
+  return c.html(shell(c.req.path, page.title, page.description, page.content(bookingReady, c.env), options), status);
 }
 
 const pages: Record<string, Page> = {
@@ -120,7 +134,7 @@ const pages: Record<string, Page> = {
   '/admin': {
     title: 'Værkstedets login | AJ Auto',
     description: 'Log ind for at se værkstedets aftaler, beskeder og kalendere.',
-    content: adminPage, admin: true, noindex: true,
+    content: (_ready, env) => adminPage(env.AJ_TEST_DRIVES_ENABLED === 'true'), admin: true, noindex: true,
   },
 };
 
@@ -166,7 +180,7 @@ app.get('/biler-til-salg/:id{[1-9][0-9]*}/billeder/:photoId{[1-9][0-9]*}', async
 });
 app.get('/robots.txt', c => {
   const origin = publicAjOrigin(new URL(c.req.url).hostname);
-  return c.text(origin ? `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /booking/aftale\nSitemap: ${origin}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
+  return c.text(origin ? `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /booking/aftale\nDisallow: /koereseddel\nSitemap: ${origin}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
 });
 app.get('/sitemap.xml', c => {
   const origin = publicAjOrigin(new URL(c.req.url).hostname) ?? legacyAjOrigin;

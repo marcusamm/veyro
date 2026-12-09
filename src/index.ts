@@ -53,6 +53,7 @@ import { errorPage } from './views/pages';
 import { isSavedLogisticsView, logisticsRobots, publicLogisticsRequest } from './lib/logistics-seo';
 import { fetchLogisticsSite, isLogisticsSiteRequest } from './logistics-site';
 import aj, { isAjRequest } from './aj/app';
+import { purgeExpiredTestDrives } from './aj/test-drive-service';
 import { retryAjMail } from './aj/store';
 
 const app = new Hono<AppEnv>();
@@ -207,6 +208,7 @@ export default {
     ctx.waitUntil(runJobs(env).catch((err) => logError(env.DB, 'Kundeemner cron', err)));
     if (event.cron === FREQUENT_CRON) return;
     ctx.waitUntil(cleanup(env.DB));
+    ctx.waitUntil(purgeExpiredTestDrives(env.DB).catch(err => logError(env.DB, 'AJ Auto køresedler', err)));
     ctx.waitUntil(purgeOldLeads(env.DB));
     ctx.waitUntil(purgeSiteAnalytics(env.DB).catch(err => logError(env.DB, 'Besøgsstatistik oprydning', err)));
     // Fuldmagter: udløb, opbevaringspolitik og genforsøg på mails

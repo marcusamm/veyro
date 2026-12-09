@@ -25,6 +25,8 @@ export interface Env {
   /** AJ Autos website and booking share the existing Worker and isolated aj_* tables. */
   AJ_HOSTS?: string;
   AJ_URL?: string;
+  /** Enable invitations after the workshop's sender is verified. Disabled unless set to 'true'. */
+  AJ_TEST_DRIVES_ENABLED?: string;
   /** Optional dedicated encryption key for the transactional booking mail outbox. */
   AJ_OUTBOX_KEY?: string;
 

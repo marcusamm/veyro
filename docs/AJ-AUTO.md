@@ -69,3 +69,7 @@ Filen `ops/aj-auto-domain-proof.txt` kan importeres under DNS → Records → Im
 `Deploy kundepanel` tager et D1-bogmærke, anvender migrationerne og udgiver Workeren fra `main`. Efter udgivelsen kontrolleres de offentlige sider, `/api/config`, adgangskontrollen på `/api/admin/data` (401) og den forventede bookingstatus.
 
 Rollback: vælg forrige Worker-deployment. De nye `aj_*`-tabeller kan blive liggende; de ændrer ikke andre systemers tabeller. Slet eller gendan ikke produktionsdata uden en konkret aftale.
+
+### Køresedler
+
+Kør migration `0032_aj_test_drives.sql`, og verificér værkstedets afsenderdomæne i Resend til `Anas@AJAUTO-Slagelse.dk`. Aktivér derefter køresedler i det ønskede Worker-miljø ved at sætte `AJ_TEST_DRIVES_ENABLED` til `true`. Hvert miljø aktiveres særskilt. Uden aktivering er menupunktet skjult, og kundelinks og API svarer med 404.

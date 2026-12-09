@@ -8,6 +8,8 @@ import { normalizeEmail, rateLimit } from '../lib/db';
 import { escapeHtml, sendEmail } from '../lib/email';
 import { parseAdminEmails } from '../lib/session';
 import { AjError, type AjUser, type Campaign, type Settings } from './types';
+import { handleTestDriveAdmin, handleTestDriveCustomer } from './test-drive-service';
+import { testDriveMailer } from './test-drive-mail';
 import { addCarPhoto, adminCars, carId, carPhotoUploadPath, saveCar } from './car-admin';
 import { ajOrigin, bookingView, calendarIcs, cancelBooking, createBooking, databaseError, deliverAjMail, getBlocks, getBooking, getHours, getServices, getSettings, getSlots, getStaff, iso, listBookings, mailConfigured, parseInstant, readiness, rescheduleBooking, saveContact, timeMinute, tokenBooking, validDate, zonedParts } from './store';
 
@@ -65,6 +67,21 @@ async function requireAccessManager(c: C): Promise<AjUser> {
 }
 function requireCalendar(u:AjUser,staffId:number){if(u.role==='staff'&&u.staffId!==staffId)throw new AjError('Du har kun adgang til din egen kalender.',403);}
 async function authorizedBooking(c:C,bookingId:string){const u=await requireUser(c);const b=await getBooking(c.env.DB,bookingId);if(!b)throw new AjError('Aftalen findes ikke.',404);requireCalendar(u,b.staff_id);return{u,b};}
+
+// The workshop's existing session and role check protect every staff operation.
+api.all('/admin/koeresedler/*', async c => {
+  await requireUser(c, true);
+  const marker = '/admin/koeresedler/';
+  const path = c.req.path.slice(c.req.path.indexOf(marker) + marker.length);
+  const origin = ajOrigin(c.env, new URL(c.req.url).origin);
+  return handleTestDriveAdmin(path, c.req.raw, c.env.DB, testDriveMailer(c.env, origin));
+});
+for (const operation of ['open', 'submit'] as const) {
+  api.post('/koereseddel/' + operation, async c => {
+    await limited(c, 'koereseddel-' + operation, operation === 'open' ? 120 : 60, 300);
+    return handleTestDriveCustomer(operation, c.req.raw, c.env.DB);
+  });
+}
 
 api.get('/config',async c=>{
   const [settings,services,staff]=await Promise.all([getSettings(c.env.DB),getServices(c.env.DB),getStaff(c.env.DB)]);
