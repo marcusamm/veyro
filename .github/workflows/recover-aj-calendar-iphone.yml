@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git diff --diff-filter=A --name-only HEAD^ HEAD -- .github/workflows/recover-aj-calendar-iphone.yml)" = .github/workflows/recover-aj-calendar-iphone.yml
+            test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/recover-aj-calendar-iphone.yml
           fi
           test "$(git rev-parse HEAD:scripts/ios-beta-release.sh)" = e63b0407729eaba0e376b057ef04ab07d4be2f20
           test "$(bash scripts/ios-beta-release.sh tag)" = veyro-iphone-beta-577eb2c50f2fd8e35c74135640077cf14b8f68b3-785ef2d4997afff6e01b7cf1470e535bfe393a10
@@ -55,7 +55,8 @@ jobs:
           size = 587745
 
           def get(path):
-              return subprocess.check_output(['gh', 'api', f'repos/{repo}/{path}'])
+              # Keep terminal coloring from the build log and binary ZIP bytes inside the pipe.
+              return subprocess.check_output(['gh', 'api', '--allow-escape-sequences', f'repos/{repo}/{path}'])
 
           def metadata(path):
               return json.loads(get(path))
