@@ -75,7 +75,7 @@ export const adminJs = String.raw`
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const message = (text, error = false) => { const el = $('#adm-message'); el.textContent = text; el.hidden = !text; el.classList.toggle('is-error', error); el.setAttribute('role', error ? 'alert' : 'status'); };
     let state = null;
-    let panel = 'appointments';
+    let panel = new URLSearchParams(location.search).get('view') === 'calendar' ? 'calendar' : 'appointments';
     let selectedDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Copenhagen', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     let calendarMonth = selectedDate.slice(0, 7);
     let staffFilter = '';
@@ -249,6 +249,42 @@ export const adminJs = String.raw`
     function bookingHtml(b) {
         return '<article class="adm-booking"><time datetime="' + esc(b.start) + '">' + esc(tzTime(b.start)) + '<small><span class="sr-only">Forventet slut </span>ca. ' + esc(tzTime(b.end)) + '</small></time><div class="adm-narrow"><h3>' + esc(b.serviceName || serviceName(b.serviceId)) + '</h3><p><strong>' + esc(b.name) + '</strong> · ' + esc(staffName(b.staffId)) + '</p><p class="adm-wrap"><a href="tel:' + esc(String(b.phone || '').replace(/[^+\d]/g, '')) + '">' + esc(b.phone) + '</a> · <a href="mailto:' + esc(b.email) + '">' + esc(b.email) + '</a></p>' + (b.plate ? '<p>Nummerplade: ' + esc(b.plate) + '</p>' : '') + (b.note ? '<p class="adm-note">' + esc(b.note) + '</p>' : '') + (b.status === 'cancelled' ? '' : '<details class="adm-gap16"><summary>Flyt eller aflys</summary><form class="adm-form adm-pad18" data-change-booking="' + esc(b.id) + '"><label>Ny dato<input name="date" type="date" value="' + esc(isoDay(b.start)) + '" required></label><label>Kalender<select name="staffId">' + staffOptions(b.staffId) + '</select></label><button class="adm-button adm-secondary" type="button" data-load-slots>Hent ledige tider</button><label>Ledig tid<select name="slot" required disabled><option value="">Hent ledige tider først</option></select></label><p class="adm-hint" data-slot-status role="status"></p><div class="adm-actions"><button class="adm-button" type="submit" disabled>Gem ny tid</button><button class="adm-button adm-danger" type="button" data-cancel-booking="' + esc(b.id) + '">Aflys aftale</button></div></form></details>') + '</div><span class="adm-badge' + (b.status === 'cancelled' ? ' is-off' : '') + '">' + (b.status === 'cancelled' ? 'Aflyst' : 'Bekræftet') + '</span></article>';
     }
+    async function renderCompanyCalendar(el) {
+        try {
+            const data = await api('calendar/company');
+            if (!el.isConnected || (!data.linked && !canManageAccess())) return;
+            const mailLink = '<a class="adm-button adm-secondary" href="https://mail.veyro.dk/calendar" target="_blank" rel="noopener noreferrer">Åbn virksomhedskalenderen i Veyro Mail</a>';
+            const status = data.linked ? 'Domænet ' + esc(data.domain) + ' er forbundet.' : 'Forbind ' + esc(data.domain) + ' én gang for hele værkstedet.';
+            let content = '<h3>Virksomhedskalender</h3><p>' + status + '</p><p class="adm-muted">Alle med en arbejdsmail på domænet kan se værkstedets bookinger i Veyro Mail og vælge Mine tider eller Alles tider. Personlige aftaler forbliver i den enkelte postkasse.</p>';
+            if (canManageAccess()) {
+                const fields = data.employees.map(person => '<label>' + esc(person.name) + '<input type="email" '+(person.fixed ? 'readonly ' : '')+
+                    'data-company-staff="' + esc(person.staffId) + '" value="' + esc(person.mailbox) + '" placeholder="navn@' + esc(data.domain) + '" maxlength="254"></label>').join('');
+                content += '<form class="adm-form" id="adm-company-form">' +
+                    (fields ? '<fieldset><legend>Postkasser til Mine tider</legend><p class="adm-hint">Kontrollér, hvilken postkasse der hører til hver kalender. Et tomt felt giver stadig adgang til Alles tider.</p><div class="adm-form-grid">' + fields + '</div></fieldset>' : '') +
+                    '<div class="adm-actions"><button class="adm-button">' + (data.linked ? 'Gem postkasser' : 'Forbind domæne') + '</button>' +
+                    (data.linked ? '<button type="button" class="adm-button adm-secondary" id="adm-unlink-company">Afbryd domænekobling</button>' : '') + '</div></form>';
+            }
+            el.innerHTML = content + (data.linked ? '<p class="adm-gap16">' + mailLink + '</p>' : '');
+            el.hidden = false;
+            const form = el.querySelector('form');
+            if (!form) return;
+            form.onsubmit = e => {
+                e.preventDefault();
+                busy(form, async () => {
+                    const assignments = Array.from(form.querySelectorAll('[data-company-staff]:not([readonly])'))
+                        .filter(input => input.value.trim()).map(input => ({staffId: Number(input.dataset.companyStaff), mailbox: input.value.trim()}));
+                    await api('calendar/company', 'POST', {domain: data.domain, linked: true, assignments});
+                    await renderCompanyCalendar(el); message(data.linked ? 'Postkasserne er gemt.' : 'Virksomhedskalenderen er forbundet.');
+                });
+            };
+            el.querySelector('#adm-unlink-company')?.addEventListener('click', () => busy(form, async () => {
+                await api('calendar/company','POST',{domain: data.domain, linked: false});
+                await renderCompanyCalendar(el); message('Domænekoblingen er afbrudt.');
+            }));
+        } catch (error) {
+            if (el.isConnected) { el.hidden=false; el.textContent='Virksomhedskalenderen kunne ikke hentes. Åbn Kalender igen for at prøve igen.'; }
+        }
+    }
     function renderCalendar(el) {
         const staffId = canManageWorkshop()
             ? (staffFilter || String(state.user.staffId || state.staff.find(x => x.active)?.id || ''))
@@ -257,7 +293,8 @@ export const adminJs = String.raw`
         if (staffId !== calendarUrlStaff) currentCalendarUrl = '';
         const choose = canManageWorkshop() ? '<label>Medarbejder<select id="adm-calendar-staff">' +
             state.staff.filter(x => x.active).map(x => '<option value="' + esc(x.id) + '"' + (x.id === staffId ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select></label>' : '';
-        el.innerHTML = head('Kalender', 'Vælg, hvor du vil se værkstedets aftaler.') + choose;
+        el.innerHTML = head('Kalender', 'Vælg, hvor du vil se værkstedets aftaler.') + '<section class="adm-card" id="adm-company-calendar" hidden></section>' + choose;
+        void renderCompanyCalendar($('#adm-company-calendar'));
         $('#adm-calendar-staff')?.addEventListener('change', e => { staffFilter = e.target.value; render(); });
         if (!staff) { el.insertAdjacentHTML('beforeend', empty('Vælg en aktiv medarbejder med kalender.')); return; }
         el.insertAdjacentHTML('beforeend', '<section class="adm-card"><h3>Kobl til Veyro Mail</h3>' +

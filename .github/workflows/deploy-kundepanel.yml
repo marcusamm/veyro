@@ -35,7 +35,7 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci
           npm run typecheck
           npm run build:site -- --check
-          npx vitest run tests/aj-cloudflare.test.mjs tests/aj-domain.test.mjs tests/aj-calendar-busy.test.mjs
+          npx vitest run tests/aj-cloudflare.test.mjs tests/aj-domain.test.mjs tests/aj-calendar-busy.test.mjs tests/aj-company-calendar.test.mjs tests/booking-calendar.test.mjs
           npx vitest run tests/agreement-documents.test.mjs tests/agreement-signing-store.test.mjs tests/agreement-native-invites.test.mjs
           npx vitest run tests/accounting-core.test.mjs tests/accounting-import.test.mjs tests/accounting-ui.test.mjs tests/accounting-routes.test.mjs
       - name: Tilbagerulning (bogmærke fra før migrationerne)
@@ -73,6 +73,7 @@ jobs:
           check https://aj.veyro.dk/booking 200
           check https://aj.veyro.dk/api/config 200
           check https://aj.veyro.dk/api/admin/data 401
+          check https://ajauto-slagelse.dk/api/admin/calendar/company 401
           check https://kunde.veyro.dk/konto/kalender 303
           check https://kunde.veyro.dk/login 200
           check https://kunde.veyro.dk/admin/aftaler 303

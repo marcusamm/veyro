@@ -95,7 +95,7 @@ export async function changeConnection(db: D1Database, email: string, path: stri
 }
 
 export function appointmentScope(member: AjUser | null, connections: CalendarConnection[]) {
-  if (member && member.role !== 'staff' && !connections.length) return { sql: '', args: [] };
+  if (member && member.role !== 'staff' && !connections.length) return { sql: '1', args: [] };
   const full = new Set<number>();
   if (member?.staffId && (member.role === 'staff' || !connections.length)) full.add(member.staffId);
   for (const link of connections) if (link.kind === 'pairing') full.add(link.staffId);
@@ -110,5 +110,5 @@ export function appointmentScope(member: AjUser | null, connections: CalendarCon
       WHERE staff_id=? ORDER BY start_at DESC LIMIT 1000))`);
     args.push(link.staffId);
   }
-  return restrictions.length ? { sql: ` AND (${restrictions.join(' OR ')})`, args } : null;
+  return restrictions.length ? { sql: `(${restrictions.join(' OR ')})`, args } : null;
 }

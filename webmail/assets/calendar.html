@@ -27,6 +27,13 @@
     <a id="login" href="./" hidden>Log ind i Veyro Mail</a>
     <div id="calendar-accounts"></div>
     <button id="retry" type="button" hidden>Prøv igen</button>
+    <div id="company-scope" role="group" aria-labelledby="company-calendar-name" hidden>
+      <span id="company-calendar-name"></span>
+      <div class="scope-options">
+        <button type="button" data-scope="mine" aria-pressed="false">Mine tider</button>
+        <button type="button" data-scope="all" aria-pressed="false">Alles tider</button>
+      </div>
+    </div>
     <details id="work-calendars" hidden>
       <summary>Arbejdskalendere</summary>
       <p id="connection-owner"></p>

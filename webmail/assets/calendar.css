@@ -43,6 +43,12 @@ button.primary:hover { background:var(--mail-button-hover) }
 .legend span { display:inline-flex; align-items:center; gap:.4rem }
 #workshop-link { display:inline-block; margin:.6rem .35rem 0; font-size:.8rem }
 .agenda { min-width:0 }
+#company-scope { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; margin-bottom:1rem }
+#company-calendar-name { font-weight:650 }
+.scope-options { display:inline-flex; gap:.2rem; padding:.2rem; border:1px solid var(--mail-line); border-radius:.65rem; background:var(--mail-panel) }
+.scope-options button { background:transparent; border-color:transparent }
+.scope-options button[aria-pressed=true] { border-color:var(--mail-link); color:var(--mail-ink); background:var(--mail-selected) }
+.scope-options button:hover { background:var(--mail-hover) }
 #work-calendars { padding:.85rem 1rem; margin-bottom:1.25rem; border:1px solid var(--mail-line); border-radius:.6rem; background:var(--mail-panel) }
 #work-calendars summary { cursor:pointer; font-weight:650 }
 #work-calendars p:not(:empty),#work-calendars form,#connections:not(:empty) { margin:.75rem 0 }

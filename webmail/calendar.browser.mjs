@@ -236,4 +236,74 @@ for (const [engine,width] of [[chromium,1280],[webkit,360]]) {
     assert.deepEqual(writes.at(-1),{action:'pair',email:work,body:{token:pair}});
     assert.deepEqual(errors,[]);
   });
+
+  test('Fælles bookingkalender med postkassens eget filter i ' + engine.name(), async t => {
+    const browser = await engine.launch(engine === chromium && process.env.WEBMAIL_BROWSER ? {channel:process.env.WEBMAIL_BROWSER} : {});
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport:{width,height:850},timezoneId:'Europe/Copenhagen'});
+    page.setDefaultTimeout(7500);
+    await page.clock.install({time:new Date('2027-03-28T06:00:00Z')});
+    let mailbox = 'milad@ajauto-slagelse.dk';
+    let colleagueTitle = 'Synstjek';
+    const queries = [];
+    await page.route(base + '/**', async route => {
+      const url = new URL(route.request().url()), path = url.pathname;
+      if (path === slot + 'api/session') return route.fulfill({json:{email:mailbox,csrfToken:'session-' + mailbox}});
+      if (path === slot + 'api/calendar') {
+        const linked = mailbox.endsWith('@ajauto-slagelse.dk');
+        const scope = url.searchParams.get('scope') || 'all';
+        const from = Number(url.searchParams.get('from')), to = Number(url.searchParams.get('to'));
+        const month = to - from > 2 * 86400;
+        queries.push({mailbox,scope,month});
+        const ownName = mailbox.startsWith('milad@') ? 'Milad' : 'Anas';
+        const bookings = ['Milad','Anas'].filter(name => scope === 'all' || name === ownName)
+          .map(staffName => ({...workshop,id:'aj:' + staffName,staffName,notes:staffName,title:staffName === 'Anas' ? colleagueTitle : 'Milads booking'}));
+        const personal = {...workshop,id:'egen',source:'personal',notes:'',location:'',title:mailbox + ' privat'};
+        const events = (linked ? [personal,...bookings] : [personal]).filter(e => e.start < to && e.end > from);
+        return route.fulfill({json:{companyCalendar:linked ? {name:'AJ Auto',domain:'ajauto-slagelse.dk',scope} : null,
+          workshop:linked,connections:[],truncated:month,events}});
+      }
+      return serveAsset(route,path === slot + 'calendar' ? 'calendar.html' : path.slice(1));
+    });
+    const changeMailbox = async email => {
+      mailbox = email;
+      await page.evaluate(root => { const chan = new BroadcastChannel('veyro-mail' + root); chan.postMessage('changed'); chan.close(); },slot);
+      await page.getByRole('heading',{name:email + ' privat',exact:true}).waitFor();
+    };
+    const mine = page.getByRole('button',{name:'Mine tider',exact:true});
+    const all = page.getByRole('button',{name:'Alles tider',exact:true});
+    await page.goto(base + slot + 'calendar');
+    await page.getByRole('heading',{name:colleagueTitle}).waitFor();
+    assert.ok(await page.getByText('AJ Auto · Anas',{exact:true}).isVisible());
+    assert.equal(await all.getAttribute('aria-pressed'),'true');
+    const selectedDay = page.locator('#days [aria-pressed="true"]');
+    await selectedDay.focus();
+    colleagueTitle = 'Årligt service';
+    await page.clock.fastForward(61_000);
+    await page.getByRole('heading',{name:colleagueTitle}).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id),await selectedDay.getAttribute('id'));
+    await page.locator('#new').click();
+    const before = queries.length;
+    await page.clock.fastForward(61_000);
+    assert.equal(queries.length,before);
+    assert.equal(await page.locator('#editor').isVisible(),true);
+    await page.locator('#cancel').click();
+    await mine.click();
+    await page.getByRole('heading',{name:'Milads booking'}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:colleagueTitle}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Rediger Milads booking'}).count(),0);
+    assert.ok(await page.getByRole('button',{name:'Rediger ' + mailbox + ' privat'}).isVisible());
+    assert.deepEqual(queries.slice(-2).map(q => [q.scope,q.month]),[['mine',true],['mine',false]]);
+    await page.reload();
+    await page.getByRole('heading',{name:'Milads booking'}).waitFor();
+    assert.equal(await mine.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+    await changeMailbox('anas@ajauto-slagelse.dk');
+    assert.equal(await all.getAttribute('aria-pressed'),'true');
+    await page.getByRole('heading',{name:'Milads booking'}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'milad@ajauto-slagelse.dk privat'}).count(),0);
+    await changeMailbox('privat@example.test');
+    assert.equal(await all.isVisible(),false);
+    assert.equal(await page.getByRole('heading',{name:'Milads booking'}).count(),0);
+  });
 }

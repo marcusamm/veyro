@@ -5,6 +5,7 @@ on:
     paths:
       - 'webmail/**'
       - 'src/aj/workshop-access.ts'
+      - 'src/aj/company-calendar.ts'
       - 'src/aj/hosts.ts'
       - 'ios/**'
       - '.github/workflows/ios.yml'
@@ -16,6 +17,7 @@ on:
     paths:
       - 'webmail/**'
       - 'src/aj/workshop-access.ts'
+      - 'src/aj/company-calendar.ts'
       - 'src/aj/hosts.ts'
       - 'ios/**'
       - '.github/workflows/ios.yml'

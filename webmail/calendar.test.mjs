@@ -8,6 +8,9 @@ import { handleCalendar } from './calendar/service.ts';
 const origin = 'https://mail.veyro.dk';
 const phone = '24000000';
 const owner = 'owner@aj.example', staff = 'staff@aj.example', admin = 'office@aj.example', stranger = 'other@example.test';
+const companyDomain = 'ajauto-slagelse.dk';
+const mechanics = {anas:'anas@'+companyDomain, milad:'milad@'+companyDomain};
+const companyAccounts = {...mechanics, contact:'kontakt@'+companyDomain, nearMatch:'milad@ajauto-slagelse.dk.example'};
 const sessionName = '__Host-veyro_session';
 const slot = 'a'.repeat(32);
 const date = Math.floor(Date.now()/1000) + 86400;
@@ -56,7 +59,7 @@ beforeEach(() => {
     try {const results=statements.map(stmt=>stmt.batchItem()); sql.exec('COMMIT'); return results;}
     catch (error) { sql.exec('ROLLBACK'); throw error; }
   }};
-  const verified = {owner,staff,admin,stranger};
+  const verified = {owner,staff,admin,stranger,...companyAccounts};
   upstream = vi.fn(async (url, opts) => {
     expect(url).toBe('https://post.veyro.dk/webmail-api/api/session'); expect(opts.method).toBe('GET');
     const token = opts.headers.get('Cookie')?.split('=')[1];
@@ -76,7 +79,7 @@ describe('Veyro calendar',()=>{
     expect((await (await request(listing,{user:'staff'})).json()).events.map(e=>e.notes)).toEqual(['Milad']);
     expect((await (await request(listing,{user:'admin'})).json()).events).toHaveLength(2);
     sql.prepare('DELETE FROM aj_workshop_admins WHERE email=?').run(admin);
-    expect(await (await request(listing,{user:'admin'})).json()).toEqual({workshop:false,connections:[],truncated:false,events:[]});
+    expect(await (await request(listing,{user:'admin'})).json()).toEqual({workshop:false,companyCalendar:null,connections:[],truncated:false,events:[]});
     sql.prepare('INSERT INTO aj_workshop_admins(email) VALUES(?)').run(staff);
     expect((await (await request(listing,{user:'staff'})).json()).events).toHaveLength(2);
     sql.prepare('UPDATE aj_staff SET active=0 WHERE email=?').run(staff);
@@ -84,7 +87,7 @@ describe('Veyro calendar',()=>{
     sql.exec("UPDATE aj_bookings SET status='cancelled' WHERE staff_id=1");
     expect((await (await request(listing)).json()).events).toHaveLength(1);
     const spoof = await request(listing+'&email='+owner,{user:'stranger',headers:{'X-Veyro-Mailbox':owner}});
-    expect(await spoof.json()).toEqual({workshop:false,connections:[],truncated:false,events:[]}); expect(spoof.headers.get('Cache-Control')).toBe('no-store');
+    expect(await spoof.json()).toEqual({workshop:false,companyCalendar:null,connections:[],truncated:false,events:[]}); expect(spoof.headers.get('Cache-Control')).toBe('no-store');
   });
   it('persists mailbox-scoped events, supports retry after lost replies and detects conflicting edits',async()=>{
     expect((await request(save,{body:event})).status).toBe(200);
@@ -124,6 +127,67 @@ describe('Veyro calendar',()=>{
 });
 
 const connectPath = '/api/calendar/connections/';
+describe('shared workshop calendar', () => {
+  function linkDomain() {
+    sql.exec(readFileSync('migrations/0037_aj_company_calendar.sql', 'utf8'));
+    sql.prepare('INSERT INTO aj_company_calendar(domain,linked_by) VALUES(?,?)').run(companyDomain, owner);
+    sql.prepare('UPDATE aj_staff SET email=? WHERE id=1').run(mechanics.anas);
+    sql.prepare('UPDATE aj_staff SET email=? WHERE id=2').run(mechanics.milad);
+  }
+  async function agenda(user, scope) {
+    const result = await request(listing + (scope ? '&scope='+scope : ''), {user});
+    expect(result.status).toBe(200);
+    return result.json();
+  }
+  it('lets a hosted company mailbox follow all workshop appointments or just its assigned times; personal events stay local', async () => {
+    linkDomain();
+    for (const user of ['anas', 'milad', 'contact']) {
+      expect((await request(save,{user,body:{...event,title:'Privat '+user}})).status).toBe(200);
+    }
+    const mine = await agenda('milad','mine');
+    expect(mine.companyCalendar).toEqual({name:'AJ Auto',domain:companyDomain,scope:'mine'});
+    expect(mine.events.map(row=>row.title)).toEqual(['Olieskift · Kunde','Privat milad']);
+    const team = await agenda('milad');
+    expect(team.companyCalendar.scope).toBe('all');
+    expect(team.events.map(row=>[row.title,row.staffName])).toEqual([['Olieskift','Anas'],['Olieskift · Kunde','Milad'],['Privat milad',undefined]]);
+    const shared = await agenda('contact','all');
+    expect(shared.events.map(row=>row.title)).toEqual(['Olieskift','Olieskift','Privat contact']);
+    expect((await agenda('contact','mine')).events.map(row=>row.title)).toEqual(['Privat contact']);
+    expect(sql.prepare('SELECT * FROM aj_staff_private_busy').all()).toEqual([]);
+    expect(JSON.stringify(shared)).not.toMatch(/hemmelig|mutation|privat besked|kunde@example|24000000|AA12345/);
+    sql.prepare('UPDATE aj_bookings SET start_at=start_at+900, end_at=end_at+900 WHERE staff_id=1').run();
+    expect((await agenda('milad','all')).events.find(row=>row.id==='aj:booking-1').start).toBe(date+600);
+    sql.prepare("UPDATE aj_bookings SET status='cancelled' WHERE staff_id=1").run();
+    expect((await agenda('milad','all')).events.map(row=>row.id)).not.toContain('aj:booking-1');
+    sql.exec('DELETE FROM aj_company_calendar');
+    expect(await agenda('milad','all')).toMatchObject({companyCalendar:null,events:[{staffName:'Milad'},{title:'Privat milad'}]});
+    expect(await agenda('contact','all')).toMatchObject({companyCalendar:null,events:[{title:'Privat contact'}]});
+  });
+  it('requires a linked domain and verified hosted identity, including in secondary accounts', async () => {
+    // Independent deployment: the calendar continues to serve requests before the workshop migration.
+    expect(await agenda('contact','all')).toMatchObject({companyCalendar:null,workshop:false});
+    linkDomain();
+    for (const user of ['stranger','nearMatch']) {
+      const spoof = await request(listing+'&scope=all&email='+mechanics.anas,{user,headers:{'X-Veyro-Mailbox':mechanics.anas}});
+      expect(await spoof.json()).toMatchObject({workshop:false,companyCalendar:null,events:[]});
+    }
+    sql.prepare('UPDATE aj_staff SET active=0 WHERE email=?').run(mechanics.milad);
+    expect(await agenda('milad','all')).toMatchObject({workshop:false,companyCalendar:null,events:[]});
+    const secondary = await request('/u/'+slot+listing+'&scope=all',{headers:{Cookie:`${sessionName}=anas; ${sessionName}_${slot}=stranger`}});
+    expect(await secondary.json()).toMatchObject({companyCalendar:null,events:[]});
+    expect((await request('/e/'+slot+listing+'&scope=all')).status).toBe(404);
+    expect((await request(listing+'&scope=mine&scope=all')).status).toBe(400);
+    expect((await request(listing+'&scope=unknown')).status).toBe(400);
+    upstream.mockResolvedValueOnce(Response.json({email:mechanics.anas,csrfToken:'aaa',external:true}));
+    expect((await request(listing+'&scope=all')).status).toBe(403);
+  });
+  it('uses the owner-confirmed mailbox mapping for Mine tider without revealing the customer name', async () => {
+    linkDomain();
+    sql.prepare('UPDATE aj_staff SET email=? WHERE id=2').run(staff);
+    sql.prepare('INSERT INTO aj_company_calendar_mailboxes(domain,staff_id,mailbox) VALUES(?,2,?)').run(companyDomain,mechanics.milad);
+    expect((await agenda('milad','mine')).events).toMatchObject([{title:'Olieskift',staffName:'Milad'}]);
+  });
+});
 const hash = text => createHash('sha256').update(text).digest('hex');
 const feedKey = 'a'.repeat(43), pairingKey = 'b'.repeat(43);
 const feed = `https://ajauto-slagelse.dk/api/calendar.ics?token=${feedKey}`;

@@ -1,5 +1,6 @@
 import type { CustomerRow, Env, SubscriptionRow } from '../env';
 import { copenhagenInstants, iso, validDate, zonedParts } from '../aj/store';
+import { getCompanyCalendarMembership } from '../aj/company-calendar';
 import { legacyAjOrigin, publicAjOrigin } from '../aj/hosts';
 import { nowSec } from './crypto';
 import { getCurrentSubscription, getCustomerByEmail, normalizeEmail } from './db';
@@ -17,10 +18,11 @@ export interface BookingCalendarAccess {
   workspace: typeof BOOKING_WORKSPACES['aj-auto'];
   customerId: number;
   subscriptionId: string;
-  staffId: number;
+  staffId: number | null;
+  companyDomain: string | null;
   staffName: string;
   email: string;
-  role: 'owner' | 'staff';
+  role: 'owner' | 'staff' | 'reader';
 }
 
 export function validCalendarContract(sub: SubscriptionRow | null, at = nowSec()): boolean {
@@ -50,12 +52,16 @@ export async function getBookingCalendarAccessForCustomer(db: D1Database, custom
   // Older deployments without the AJ migration have no source to grant access to.
   const exists = await db.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='aj_staff'").first();
   if (!exists) return null;
-  const member = await db.prepare("SELECT id,name,role FROM aj_staff WHERE email=? COLLATE NOCASE AND active=1").bind(email)
-    .first<{ id: number; name: string; role: string }>();
-  if (!member || !['owner', 'staff'].includes(member.role)) return null;
+  const [member, company] = await Promise.all([
+    db.prepare("SELECT id,name,role FROM aj_staff WHERE email=? COLLATE NOCASE AND active=1").bind(email)
+      .first<{ id: number; name: string; role: 'owner' | 'staff' }>(),
+    getCompanyCalendarMembership(db, email),
+  ]);
+  if (!member && !company) return null;
   return {
     workspace: BOOKING_WORKSPACES['aj-auto'], customerId: customer.id, subscriptionId: contract!.id,
-    staffId: member.id, staffName: member.name, email, role: member.role as 'owner' | 'staff',
+    staffId: member?.id ?? company?.staffId ?? null, staffName: member?.name ?? email, email,
+    role: member?.role ?? 'reader', companyDomain: company?.domain ?? null,
   };
 }
 
@@ -116,7 +122,7 @@ export interface CalendarData {
   access: BookingCalendarAccess;
   selection: CalendarSelection;
   members: CalendarMember[];
-  selectedStaff: number | null;
+  selectedStaff: number | 'mine' | null;
   counts: Record<string, number>;
   appointments: CalendarAppointment[];
   truncated: boolean;
@@ -125,23 +131,33 @@ export interface CalendarData {
 export async function loadBookingCalendar(db: D1Database, access: BookingCalendarAccess, selection: CalendarSelection, staffQuery?: string): Promise<CalendarData> {
   // Source selection is fixed by a trusted adapter, never by an incoming table/tenant name.
   if (access.workspace.id !== 'aj-auto' || access.workspace.source !== 'aj') throw new CalendarInputError('Du har ikke adgang til denne kalender.', 403);
-  let selectedStaff: number | null = access.role === 'staff' ? access.staffId : null;
-  if (staffQuery) {
+  const teamAccess = access.role === 'owner' || !!access.companyDomain;
+  let selectedStaff: CalendarData['selectedStaff'] = teamAccess ? null : access.staffId;
+  if (staffQuery === 'mine' && access.companyDomain) {
+    selectedStaff = 'mine';
+  } else if (staffQuery) {
     if (!/^[1-9]\d*$/.test(staffQuery) || !Number.isSafeInteger(Number(staffQuery))) throw new CalendarInputError('Vælg en gyldig kalender.');
     const requested = Number(staffQuery);
-    if (access.role === 'staff' && requested !== access.staffId) throw new CalendarInputError('Du har kun adgang til din egen kalender.', 403);
+    if (!teamAccess && requested !== access.staffId) throw new CalendarInputError('Du har kun adgang til din egen kalender.', 403);
     selectedStaff = requested;
   }
-  const memberQuery = access.role === 'staff' ? 'SELECT id,name,active FROM aj_staff WHERE id=?' : 'SELECT id,name,active FROM aj_staff ORDER BY active DESC,name';
-  const members = (await db.prepare(memberQuery).bind(...(access.role === 'staff' ? [access.staffId] : [])).all<CalendarMember>()).results;
-  if (selectedStaff !== null && !members.some(member => member.id === selectedStaff)) throw new CalendarInputError('Kalenderen findes ikke.');
+  const memberQuery = teamAccess ? 'SELECT id,name,active FROM aj_staff ORDER BY active DESC,name' : 'SELECT id,name,active FROM aj_staff WHERE id=?';
+  const members = (await db.prepare(memberQuery).bind(...(teamAccess ? [] : [access.staffId])).all<CalendarMember>()).results;
+  if (typeof selectedStaff === 'number' && !members.some(member => member.id === selectedStaff)) throw new CalendarInputError('Kalenderen findes ikke.');
   const scope = selectedStaff === null ? '' : ' AND staff_id=?';
-  const scopedParams = selectedStaff === null ? [] : [selectedStaff];
+  // A shared mailbox with no mechanic mapping has no bookings of its own.
+  const scopedParams = selectedStaff === null ? [] : [selectedStaff === 'mine' ? access.staffId : selectedStaff];
+  const customerFields = ['name', 'email', 'phone', 'registration', 'note'].map(field =>
+    `CASE WHEN show_details THEN ${field} ELSE '' END AS ${field}`).join(', ');
+  const detailRule = access.role === 'owner' ? '1' : 'staff_id=?';
+  const detailParams = access.role === 'owner' ? [] : [access.role === 'staff' ? access.staffId : null];
   const [counts, rows] = await Promise.all([
     db.prepare(`SELECT local_date AS day,COUNT(*) AS n FROM aj_bookings WHERE status='confirmed' AND start_at>=? AND start_at<?${scope} GROUP BY local_date`)
       .bind(midnight(selection.firstGridDay), midnight(selection.endGridDay), ...scopedParams).all<{ day: string; n: number }>(),
-    db.prepare(`SELECT id,service_name AS serviceName,staff_id AS staffId,staff_name AS staffName,start_at AS startAt,end_at AS endAt,name,email,phone,registration,note,status FROM aj_bookings WHERE start_at>=? AND start_at<?${scope} ORDER BY start_at,name LIMIT 501`)
-      .bind(midnight(selection.day), midnight(shiftDate(selection.day, 1)), ...scopedParams)
+    db.prepare(`SELECT id,service_name AS serviceName,staff_id AS staffId,staff_name AS staffName,start_at AS startAt,end_at AS endAt,${customerFields},status
+      FROM (SELECT aj_bookings.*, ${detailRule} AS show_details FROM aj_bookings WHERE start_at>=? AND start_at<?${scope})
+      ORDER BY start_at,name,id LIMIT 501`)
+      .bind(...detailParams, midnight(selection.day), midnight(shiftDate(selection.day, 1)), ...scopedParams)
       .all<Omit<CalendarAppointment, 'startAt' | 'endAt'> & { startAt: number; endAt: number }>(),
   ]);
   return {

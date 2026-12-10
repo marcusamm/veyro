@@ -8,7 +8,7 @@ const monthFormat = new Intl.DateTimeFormat('da-DK', { timeZone: 'Europe/Copenha
 const timeFormat = new Intl.DateTimeFormat('da-DK', { timeZone: 'Europe/Copenhagen', hour: '2-digit', minute: '2-digit' });
 const weekdays = ['Mandag', 'Tirsdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lørdag', 'Søndag'];
 const dayLabel = (day: string) => dateFormat.format(new Date(`${day}T12:00:00Z`));
-function calendarUrl(month: string, day?: string, staff?: number | null, anchor = false): string {
+function calendarUrl(month: string, day?: string, staff?: CalendarData['selectedStaff'], anchor = false): string {
   const params = new URLSearchParams({ month });
   if (day) params.set('day', day);
   if (staff) params.set('staff', String(staff));
@@ -37,8 +37,8 @@ function appointment(item: CalendarAppointment): H {
     <time class="calendar-time" datetime="${item.startAt}">${timeFormat.format(new Date(item.startAt))}<small><span class="calendar-screenreader">Forventet slut </span>ca. ${timeFormat.format(new Date(item.endAt))}</small></time>
     <div>
       <h3>${item.serviceName}</h3>
-      <p><strong>${item.name}</strong><span class="muted"> · ${item.staffName}</span></p>
-      <p class="calendar-client">${safePhone ? html`<a href="tel:${safePhone}">${item.phone}</a> · ` : ''}<a href="mailto:${encodeURIComponent(item.email)}">${item.email}</a></p>
+      <p>${item.name ? html`<strong>${item.name}</strong> · ` : ''}<span class="muted">${item.staffName}</span></p>
+      ${item.email || safePhone ? html`<p class="calendar-client">${safePhone ? html`<a href="tel:${safePhone}">${item.phone}</a> ` : ''}${item.email ? html`<a href="mailto:${encodeURIComponent(item.email)}">${item.email}</a>` : ''}</p>` : ''}
       ${item.registration ? html`<p class="small">Nummerplade: ${item.registration}</p>` : ''}
       ${item.note ? html`<p class="calendar-note">${item.note}</p>` : ''}
       <p class="calendar-booking-id">Booking ${item.id}</p>
@@ -55,13 +55,13 @@ export function bookingCalendarPage(data: CalendarData, options: { bookingReady:
   return html`${raw(`<style>${calendarCss}</style>`)}
 <section class="booking-calendar" aria-labelledby="calendar-title">
   <header class="calendar-heading">
-    <div><h1 id="calendar-title">Kalender</h1><p>${access.workspace.name} · ${access.role === 'owner' ? 'Alle dine medarbejderkalendere' : `Din kalender: ${access.staffName}`}</p></div>
+    <div><h1 id="calendar-title">Kalender</h1><p>${access.workspace.name} · ${access.companyDomain ? 'Virksomhedskalender' : access.role === 'owner' ? 'Alle dine medarbejderkalendere' : `Din kalender: ${access.staffName}`}</p></div>
     <span class="calendar-timezone">Dansk tid · Europe/Copenhagen</span>
   </header>
   ${access.role === 'owner' && !options.bookingReady ? html`<aside class="calendar-setup" aria-label="Åbn for onlinebooking"><p>Angiv den forventede varighed for dine ydelser og de tider, kunderne må booke.</p><a class="btn btn-primary" href="${options.adminUrl}" target="_blank" rel="noopener noreferrer">Indstil bookingtider</a></aside>` : ''}
   <form method="get" action="/konto/kalender" class="calendar-controls">
     <div class="field"><label for="calendar-month">Måned</label><input type="month" id="calendar-month" name="month" min="1900-01" max="2199-12" value="${selection.month}" required></div>
-    ${access.role === 'owner' ? html`<div class="field"><label for="calendar-staff">Kalender</label><select id="calendar-staff" name="staff"><option value="">Alle medarbejdere</option>${data.members.map(member => html`<option value="${member.id}"${member.id === selectedStaff ? html` selected` : ''}>${member.name}${member.active ? '' : ' (inaktiv)'}</option>`)}</select></div>` : ''}
+    ${access.role === 'owner' || access.companyDomain ? html`<div class="field"><label for="calendar-staff">Kalender</label><select id="calendar-staff" name="staff"><option value="">${access.companyDomain ? 'Alles tider' : 'Alle medarbejdere'}</option>${access.companyDomain ? html`<option value="mine"${selectedStaff === 'mine' ? html` selected` : ''}>Mine tider</option>` : ''}${data.members.map(member => html`<option value="${member.id}"${member.id === selectedStaff ? html` selected` : ''}>${member.name}${member.active ? '' : ' (inaktiv)'}</option>`)}</select></div>` : ''}
     <button class="btn btn-secondary" type="submit">Vis måned</button>
   </form>
   <div class="calendar-toolbar">
@@ -88,6 +88,6 @@ export function bookingCalendarPage(data: CalendarData, options: { bookingReady:
     ${data.appointments.length ? html`<p class="calendar-summary">${bookingTimingNote}</p><ol class="calendar-appointments">${data.appointments.map(appointment)}</ol>` : html`<p class="calendar-empty" role="status">Ingen aftaler denne dag.</p>`}
     ${data.truncated ? html`<p class="alert alert-info">Dagen indeholder flere end 500 aftaler. De første 500 vises her. Vælg én medarbejderkalender for at begrænse oversigten.</p>` : ''}
   </section>
-  <p class="calendar-source">Oversigten viser aftalerne fra ${access.workspace.name}s bookingsystem.${access.role === 'owner' ? html` <a href="${options.adminUrl}" target="_blank" rel="noopener noreferrer">Åbn bookingadministrationen</a> for at flytte eller aflyse aftaler.` : ' Du ser kun din egen kalender.'}</p>
+  <p class="calendar-source">Oversigten viser aftalerne fra ${access.workspace.name}s bookingsystem.${access.role === 'owner' ? html` <a href="${options.adminUrl}" target="_blank" rel="noopener noreferrer">Åbn bookingadministrationen</a> for at flytte eller aflyse aftaler.` : access.companyDomain ? '' : ' Du ser kun din egen kalender.'}</p>
 </section>`;
 }

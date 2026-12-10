@@ -29,6 +29,9 @@
   const desktopLogin = window.createDesktopMailLogin?.(root);
   const sessionChanges = typeof BroadcastChannel === 'function' ? new BroadcastChannel('veyro-mail' + root) : null;
   let selected = localDay(new Date()), session, monthData, dayData, loading, saving = false, editor;
+  let workshopScope = null;
+  const scopeOptions = byId('company-scope').querySelectorAll('[data-scope]');
+  const scopeKey = email => 'veyro-workshop-scope:' + root + ':' + email;
   byId('zone').textContent = Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ');
 
   const handoffKey = 'veyro-workshop-calendar-handoff';
@@ -64,6 +67,7 @@
       row.append(el('span', connection.name + (paired ? ' · Bookinger og optagne tider' : ' · Abonnement')));
       const remove = el('button', paired ? 'Afbryd' : 'Fjern');
       remove.type = 'button';
+      remove.id = 'connection-' + connection.kind + '-' + connection.staffId;
       remove.onclick = () => {
         if (confirm(paired ? 'Afbryd forbindelsen? Dine private aftaler vil ikke længere spærre tider hos værkstedet.' : 'Fjern dette kalenderabonnement?')) {
           void changeConnection('remove', {staffId:connection.staffId, kind:connection.kind}, 'Forbindelsen er fjernet.');
@@ -179,6 +183,9 @@
     dialog.close();
     form.reset();
     byId('work-calendars').hidden = true;
+    byId('company-scope').hidden = true;
+    byId('company-calendar-name').textContent = '';
+    workshopScope = null;
     byId('feed-url').value = '';
     for (const id of ['events','days','identity','agenda-status','editor-error','month-title','day-title','connections','connection-owner','connection-status']) byId(id).replaceChildren();
     byId('calendar').hidden = byId('new').hidden = byId('retry').hidden = byId('login').hidden = true;
@@ -193,12 +200,18 @@
   }
 
   function render() {
+    const focused = document.activeElement;
     const monthStart = firstOfMonth(selected);
     const today = localDay(new Date()).getTime();
     byId('month-title').textContent = monthLabel.format(selected);
     byId('day-title').textContent = fullDay.format(selected);
     byId('range-warning').hidden = !monthData.truncated;
     byId('workshop-link').hidden = byId('workshop-legend').hidden = !monthData.workshop;
+    byId('company-scope').hidden = !monthData.companyCalendar;
+    byId('company-calendar-name').textContent = monthData.companyCalendar?.name || '';
+    for (const option of scopeOptions) {
+      option.setAttribute('aria-pressed', String(monthData.companyCalendar?.scope === option.dataset.scope));
+    }
     renderConnections();
     const days = document.createDocumentFragment();
     for (let padding = 0; padding < (monthStart.getDay() + 6) % 7; padding++) days.append(el('span'));
@@ -206,6 +219,7 @@
       const day = date, events = intersects(monthData.events, day);
       const button = el('button', String(day.getDate()), 'day');
       button.type = 'button';
+      button.id = 'calendar-day-' + day.getTime();
       button.setAttribute('aria-pressed', String(day.getTime() === selected.getTime()));
       if (day.getTime() === today) button.setAttribute('aria-current', 'date');
       button.setAttribute('aria-label', fullDay.format(day) + (events.length ? ', ' + events.length + (events.length === 1 ? ' aftale' : ' aftaler') : ''));
@@ -226,14 +240,16 @@
       const time = el('time', format.format(start) + ' – ' + format.format(end));
       time.dateTime = start.toISOString();
       const details = el('div');
-      if (event.source === 'aj') details.append(el('p', 'AJ Auto · Værkstedsaftale', 'source'));
+      const staffName = event.source === 'aj' ? (event.staffName || event.notes) : '';
+      if (event.source === 'aj') details.append(el('p', 'AJ Auto · ' + (staffName || 'Værkstedsaftale'), 'source'));
       details.append(el('h3', event.title));
-      if (event.location) details.append(el('p', event.location));
-      if (event.notes) details.append(el('p', event.notes));
+      if (event.location && !(event.source === 'aj' && event.location === 'AJ Auto')) details.append(el('p', event.location));
+      if (event.notes && event.notes !== staffName) details.append(el('p', event.notes));
       row.append(time, details);
       if (event.source === 'personal') {
         const edit = el('button', 'Rediger');
         edit.type = 'button';
+        edit.id = 'edit-event-' + event.id;
         edit.setAttribute('aria-label', 'Rediger ' + event.title);
         edit.onclick = () => openEditor(event);
         row.append(edit);
@@ -242,10 +258,15 @@
     });
     byId('events').replaceChildren(...rows);
     byId('new').hidden = byId('calendar').hidden = false;
+    if (focused?.id && !focused.isConnected) {
+      (byId(focused.id) || byId('days').querySelector('[aria-pressed="true"]'))?.focus({preventScroll:true});
+    }
   }
 
   function range(start, end) {
-    return 'calendar?' + new URLSearchParams({from:String(seconds(start)), to:String(seconds(end))});
+    const query = new URLSearchParams({from:String(seconds(start)), to:String(seconds(end))});
+    if (workshopScope) query.set('scope', workshopScope);
+    return 'calendar?' + query;
   }
 
   async function refresh(allowRestore = true) {
@@ -267,6 +288,12 @@
         void refresh();
         return;
       }
+      if (!session) {
+        try {
+          const stored = sessionStorage.getItem(scopeKey(current.email));
+          workshopScope = ['mine','all'].includes(stored) ? stored : null;
+        } catch { workshopScope = null; }
+      }
       session = current;
       const month = await api(range(firstOfMonth(selected), firstOfMonth(selected, 1)), {signal:request.signal});
       let oneDay = null;
@@ -274,13 +301,20 @@
         const requestedDay = selected.getTime();
         const day = await api(range(selected, localDay(selected, 1)), {signal:request.signal});
         if (request.signal.aborted) return;
-        if (requestedDay !== selected.getTime()) { void refresh(); return; }
+        if (requestedDay !== selected.getTime() ||
+          month.companyCalendar?.domain !== day.companyCalendar?.domain ||
+          month.companyCalendar?.scope !== day.companyCalendar?.scope) {
+          clearPrivateData();
+          void refresh();
+          return;
+        }
         oneDay = day.events;
         byId('range-warning').textContent = day.truncated ? 'Der er flere aftaler denne dag, end listen kan vise.' :
           'Kalenderen viser alle dagens aftaler. Nogle andre datoer kan mangle markeringer.';
       }
       if (request.signal.aborted) return;
       monthData = month;
+      workshopScope = month.companyCalendar?.scope || null;
       dayData = oneDay;
       byId('identity').textContent = current.email;
       byId('status').textContent = '';
@@ -308,7 +342,7 @@
     selected = localDay(date);
     dayData = null;
     if (sameMonth && monthData && !monthData.truncated) { render(); return; }
-    monthData = {events:[], connections:monthData?.connections, workshop:monthData?.workshop || false, truncated:false};
+    monthData = {...monthData, events:[], truncated:false};
     render();
     byId('agenda-status').textContent = 'Henter aftaler …';
     void refresh();
@@ -388,6 +422,16 @@
   byId('prev').onclick = () => selectDay(firstOfMonth(selected, -1));
   byId('next').onclick = () => selectDay(firstOfMonth(selected, 1));
   byId('today').onclick = () => selectDay(new Date());
+  for (const option of scopeOptions) option.onclick = () => {
+    if (!session || !monthData?.companyCalendar || option.dataset.scope === workshopScope) return;
+    workshopScope = option.dataset.scope;
+    try { sessionStorage.setItem(scopeKey(session.email), workshopScope); } catch {}
+    monthData = {...monthData, events:[], truncated:false, companyCalendar:{...monthData.companyCalendar,scope:workshopScope}};
+    dayData = null;
+    render();
+    byId('agenda-status').textContent = 'Henter aftaler …';
+    void refresh();
+  };
   byId('new').onclick = () => openEditor(null);
   byId('retry').onclick = () => refresh();
   byId('cancel').onclick = () => dialog.close();
@@ -398,9 +442,9 @@
   if (sessionChanges) sessionChanges.onmessage = event => {
     if (event.data === 'changed') { clearPrivateData(); void refresh(); }
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !saving) void refresh(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !saving && !dialog.open) void refresh(); });
   window.addEventListener('pagehide', clearPrivateData);
   window.addEventListener('pageshow', event => { if (event.persisted) void refresh(); });
-  setInterval(() => { if (!document.hidden && !loading && !dialog.open && session) void refresh(); }, 60000);
+  setInterval(() => { if (!document.hidden && !loading && !saving && !dialog.open && session) void refresh(); }, 60000);
   void refresh();
 })();

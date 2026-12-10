@@ -8,7 +8,9 @@ Forside, ydelser, om os, booking og kontakt bruger AJ Autos originale logo på h
 
 Booking har vedvarende lagring, valg af ydelse/tid/kalender, oplysninger, gennemgang og bekræftelse. Kunden får et 256-bit personligt link til at flytte eller aflyse. Administration på `/admin` har login via engangslink, aftaleoversigt, månedskalender, ydelser, varigheder, ugentlige bookingintervaller, blokeringer, op til tre aktive personer inklusive ejer, kontaktindbakke, mailstatus/genforsøg og redigerbar kampagne.
 
-I Veyros kundepanel viser `/konto/kalender` måned og dagsaftaler for den indloggede bookingkunde. Adgang kræver en aktiv eller prøveaftale og en aktiv bruger i det tilknyttede bookingsystem. Ejeren ser værkstedets kalendere. En medarbejder ser sin egen.
+Værkstedets ejer kan åbne **Kalender → Virksomhedskalender** på `/admin?view=calendar`, kontrollere medarbejdernes mailadresser og forbinde `ajauto-slagelse.dk`. Fra da af viser Veyro Mail værkstedets bookinger for indloggede postkasser på det domæne. **Alles tider** viser tidspunkt, ydelse og medarbejder på tværs af værkstedet. **Mine tider** viser medarbejderens egne bookinger. En fællespostkasse uden tildelt medarbejder kan bruge **Alles tider**. Personlige aftaler tilhører den enkelte postkasse. Flytninger og aflysninger følger bookingsystemet.
+
+I Veyros kundepanel viser `/konto/kalender` måned og dagsaftaler for den indloggede bookingkunde med en aktiv aftale eller prøveaftale. Ejeren kan se alle medarbejderes bookinger. Medarbejdere har adgang til deres egen kalender og kan bruge den fælles oversigt, når deres virksomhedsdomæne er forbundet. På hver booking følger adgang til kundens kontaktoplysninger de eksisterende værkstedsrettigheder.
 
 Kalenderkoblingen til eksterne kalenderapps er et revokerbart ICS-abonnement. Den viser aftaler og aflysninger i en kalenderapp; ændringer foretages altid i bookingsystemet. Kalenderappens eget opdateringsinterval gælder. Der er ingen tovejssynkronisering, SMS, påmindelser, betaling, webshop eller chatbot.
 
