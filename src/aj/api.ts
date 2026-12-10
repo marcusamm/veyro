@@ -1,4 +1,5 @@
 import { workshopUser } from './workshop-access';
+import { getCompanyCalendarSettings, setCompanyCalendar } from './company-calendar';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -272,6 +273,15 @@ api.post('/admin/calendar',async c=>{
   if(!(await getStaff(c.env.DB)).some(s=>s.id===staffId&&s.active))throw new AjError('Vælg en aktiv medarbejder.');
   const token=randomToken(32);await c.env.DB.prepare('UPDATE aj_staff SET calendar_token_hash=? WHERE id=?').bind(await sha256Hex(token),staffId).run();
   return c.json({ok:true,url:`${origin(c)}/api/calendar.ics?token=${token}`,message:'Kalenderen viser aftaler. Ændringer foretages i bookingsystemet. Det tidligere kalenderlink er nu ugyldigt.'});
+});
+api.get('/admin/calendar/company', async c => {
+  const u = await requireUser(c);
+  return c.json(await getCompanyCalendarSettings(c.env.DB, managesAccess(u)));
+});
+api.post('/admin/calendar/company', async c => {
+  const manager = await requireAccessManager(c);
+  await setCompanyCalendar(c.env.DB, manager.email, await body(c));
+  return c.json(await getCompanyCalendarSettings(c.env.DB, true));
 });
 api.get('/admin/calendar/connection', async c => {
   const u = await requireUser(c);

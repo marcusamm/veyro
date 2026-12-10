@@ -146,6 +146,41 @@ describe('Calendar source, month and day isolation', () => {
     const forged = await request('staff@example.test', calendarPath + '&staff=1');
     expect(forged.res.status).toBe(403); expect(forged.text).not.toContain('Customer owner-early');
   });
+  it('viser teamets tider efter domænet er koblet til og deler kun kalenderoplysninger om kolleger', async () => {
+    const email = 'milad@ajauto-slagelse.dk';
+    const common = 'kontakt@ajauto-slagelse.dk';
+    sqlite.prepare('UPDATE customers SET email=? WHERE id=2').run(email);
+    sqlite.prepare('UPDATE aj_staff SET email=? WHERE id=2').run(email);
+    customer(5, common);
+    for (const migration of ['0030_aj_calendar_connections.sql', '0037_aj_company_calendar.sql']) {
+      sqlite.exec(readFileSync(new URL('../migrations/' + migration, import.meta.url), 'utf8'));
+    }
+    const before = await request(email);
+    expect(before.text).not.toContain('Alles tider');
+    expect((await request(common)).res.status).toBe(403);
+    sqlite.exec("INSERT INTO aj_company_calendar(domain,linked_by) VALUES ('ajauto-slagelse.dk','owner@example.test')");
+    const team = await request(email);
+    expect(team.res.status).toBe(200);
+    expect(team.text).toContain('Alles tider');
+    expect(team.text).toContain('Mine tider');
+    expect(team.text).toContain('data-booking-id="owner-early"');
+    expect(team.text).not.toContain('Customer owner-early');
+    expect(team.text).not.toContain('owner-early@example.test');
+    expect(team.text).toContain('Customer staff-day');
+    const mine = await request(email, calendarPath + '&staff=mine');
+    expect(mine.text).toContain('Customer staff-day');
+    expect(mine.text).not.toContain('data-booking-id="owner-early"');
+    expect(mine.text).toContain('staff=mine#kalender-dag');
+    const shared = await request(common);
+    expect(shared.res.status).toBe(200);
+    expect(shared.text).toContain('data-booking-id="staff-day"');
+    expect(shared.text).not.toContain('staff-day@example.test');
+    const commonMine = await request(common, calendarPath + '&staff=mine');
+    expect(commonMine.text).toContain('Ingen aftaler denne dag.');
+    sqlite.exec('DELETE FROM aj_company_calendar');
+    expect((await request(common)).res.status).toBe(403);
+    expect((await request(email)).text).not.toContain('data-booking-id="owner-early"');
+  });
   it('uses Copenhagen midnight boundaries on a DST day and excludes the following day', async () => {
     const { res, text } = await request('owner@example.test');
     expect(res.status).toBe(200);

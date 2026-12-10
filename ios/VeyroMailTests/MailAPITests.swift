@@ -127,6 +127,62 @@ final class MailAPITests: XCTestCase {
         XCTAssertNil(vault.load())
     }
 
+    func testCalendarReadsAndWritesUseTheAuthenticatedMailbox() async throws {
+        let api = client(TestVault(token))
+        let eventID = "9f1fb337-7230-4676-b76c-b93978662c2f"
+        let intervalStart = Date(timeIntervalSince1970: 86400)
+        let intervalEnd = Date(timeIntervalSince1970: 172800)
+        FixtureProtocol.handle { req in
+            XCTAssertEqual(req.value(forHTTPHeaderField: "Cookie"), "__Host-veyro_session=" + self.token)
+            switch (req.httpMethod, req.url?.path) {
+            case ("GET", "/api/session"):
+                return .init(json: self.sessionBody)
+            case ("GET", "/api/calendar"):
+                XCTAssertEqual(req.url?.query, "from=86400&to=172800")
+                return .init(json: """
+                    {"events":[{"id":"\(eventID)","source":"personal","title":"Møde","start":87000,"end":90000,"location":"","notes":"","version":1},
+                    {"id":"aj-45","source":"aj","title":"Service","start":90000,"end":91000,"location":"","notes":"","version":0}],"truncated":false}
+                    """)
+            case ("POST", "/api/calendar/events"), ("POST", "/api/calendar/events/" + eventID + "/delete"):
+                XCTAssertEqual(req.value(forHTTPHeaderField: "Origin"), "https://mail.veyro.dk")
+                XCTAssertEqual(req.value(forHTTPHeaderField: "X-CSRF-Token"), self.csrf)
+                let input = try XCTUnwrap(JSONSerialization.jsonObject(with: self.bodyData(req)) as? [String: Any])
+                if req.url?.path.hasSuffix("/delete") == true {
+                    XCTAssertEqual(input["version"] as? Int, 1)
+                } else {
+                    XCTAssertEqual(input["version"] as? Int, 0)
+                    XCTAssertEqual(input["id"] as? String, eventID)
+                }
+                return .init(json: #"{"ok":true}"#)
+            default: throw URLError(.unsupportedURL)
+            }
+        }
+        let calendar = try await api.calendar(from: intervalStart, to: intervalEnd)
+        XCTAssertEqual(calendar.events.map(\.title), ["Møde", "Service"])
+        try await api.saveCalendarEvent(.init(id: eventID, title: "Møde", start: 87000, end: 90000,
+                                              location: "", notes: "", version: 0))
+        try await api.deleteCalendarEvent(calendar.events[0])
+        do { try await api.deleteCalendarEvent(calendar.events[1]); XCTFail("Workshop events are read-only") }
+        catch let error as MailAPIError { XCTAssertEqual(error.statusCode, 400) }
+    }
+
+    func testCompanyCalendarRequestsMineForTheAuthenticatedMailbox() async throws {
+        let api = client(TestVault(token))
+        FixtureProtocol.handle { req in
+            XCTAssertEqual(req.value(forHTTPHeaderField: "Cookie"), "__Host-veyro_session=" + self.token)
+            if req.url?.path == "/api/session" { return .init(json: self.sessionBody) }
+            XCTAssertEqual(req.url?.path, "/api/calendar")
+            XCTAssertEqual(req.url?.query, "from=86400&to=172800&scope=mine")
+            return .init(json: """
+                {"events":[{"id":"aj:45","source":"aj","title":"Service","start":90000,"end":91000,"location":"AJ Auto",
+                  "notes":"Milad","staffName":"Milad","version":1}],"companyCalendar":{"name":"AJ Auto","domain":"ajauto-slagelse.dk","scope":"mine"},"truncated":false}
+                """)
+        }
+        let calendar = try await api.calendar(from: Date(timeIntervalSince1970: 86400), to: Date(timeIntervalSince1970: 172800), scope: .mine)
+        XCTAssertEqual(calendar.companyCalendar?.scope, .mine)
+        XCTAssertEqual(calendar.events.first?.sourceLabel, "AJ Auto · Milad")
+    }
+
     func testUntrustedCookieRejectedAndRecoveryIsAnonymous() async throws {
         let vault = TestVault()
         let api = client(vault)

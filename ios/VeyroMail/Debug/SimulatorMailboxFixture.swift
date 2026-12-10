@@ -79,6 +79,23 @@ private final class SimulatorMailboxProtocol: URLProtocol, @unchecked Sendable {
         switch (request.httpMethod, url.path) {
         case ("GET", "/api/session"):
             return Reply(json: session)
+        case ("GET", "/api/calendar"):
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            guard let from = query.first(where: { $0.name == "from" })?.value,
+                  let start = Int(from) else {
+                return Reply(json: ["error": "Vælg en dato."], status: 400)
+            }
+            let scope = query.first(where: { $0.name == "scope" })?.value ?? "all"
+            var events: [[String: Any]] = [
+                ["id": "aj-test", "title": "Hjulskift", "source": "aj", "staffName": "Ida",
+                 "start": start + 36000, "end": start + 39600, "location": "Lift 2", "notes": "", "version": 0]
+            ]
+            if scope == "all" {
+                events.insert(["id": "aj-other", "title": "Synstjek", "source": "aj", "staffName": "Anas",
+                               "start": start + 32400, "end": start + 33600, "location": "Lift 1", "notes": "", "version": 0], at: 0)
+            }
+            return Reply(json: ["events": events, "companyCalendar": ["name": "AJ Auto", "domain": "kontor.example", "scope": scope],
+                                "workshop": true, "truncated": false])
         case ("GET", "/api/folders"):
             return Reply(json: ["folders": [["id": Self.inbox, "name": "INBOX", "role": "inbox", "unread": 1]]])
         case ("GET", "/api/messages") where url.query == "folder=" + Self.inbox:

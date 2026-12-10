@@ -34,12 +34,22 @@ final class MailNotifications: ObservableObject {
 
     // IMAP UIDs only increase within one UIDVALIDITY. A fresh folder or login
     // establishes a new baseline so previously received mail stays silent.
-    func watch(_ store: MailStore, inbox: String) async {
+    func watch(_ store: MailStore) async {
+        var inboxID: String?
         var previous: (validity: Substring, highest: UInt32)?
         var observedEmptyInbox = false
         while !Task.isCancelled {
             do {
-                let page = try await store.messages(folder: inbox, query: "", cursor: nil)
+                if inboxID == nil {
+                    let folders = try await store.folders()
+                    try Task.checkCancellation()
+                    inboxID = folders.first { $0.role == "inbox" }?.id
+                }
+                guard let inboxID else {
+                    try await Task.sleep(for: .seconds(60))
+                    continue
+                }
+                let page = try await store.messages(folder: inboxID, query: "", cursor: nil)
                 try Task.checkCancellation()
                 let ids = page.messages.compactMap { item -> (Substring, UInt32)? in
                     let parts = item.id.split(separator: ".")
