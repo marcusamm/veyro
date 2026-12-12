@@ -7,44 +7,54 @@ import { isAdmin } from './lib/session';
 import { getBookingCalendarAccessForCustomer } from './lib/booking-calendar';
 import { agreementsAccess } from './routes/aftaler';
 import { layout, type H, type NavKey } from './views/layout';
+import { portalHeader, type PortalMenu } from './views/portal-header';
 
-export async function render(
-  c: Context<AppEnv>,
-  title: string,
-  body: H,
-  opts: { nav?: NavKey; status?: ContentfulStatusCode; admin?: boolean; isCustomer?: boolean; kasse?: boolean; refresh?: number } = {},
-) {
+interface RenderOptions {
+  nav?: NavKey;
+  status?: ContentfulStatusCode;
+  admin?: boolean;
+  isCustomer?: boolean;
+  kasse?: boolean;
+  refresh?: number;
+}
+
+async function portalMenu(c: Context<AppEnv>, opts: RenderOptions): Promise<PortalMenu | undefined> {
   const session = c.get('session');
-  const admin = isAdmin(c.env, session?.email);
-  let isCustomer = opts.isCustomer;
-  if (session && isCustomer === undefined) {
-    isCustomer = !!(await getCustomerByEmail(c.env.DB, session.email));
-  }
-  const customer = session && isCustomer && !opts.admin ? await getCustomerByEmail(c.env.DB, session.email) : null;
-  const currentSubscription = customer ? await getCurrentSubscription(c.env.DB, customer.id) : null;
-  const complimentaryNav = isComplimentary(currentSubscription);
-  const bookingCalendarNav = !!customer && !!(await getBookingCalendarAccessForCustomer(c.env.DB, customer, currentSubscription).catch(() => null));
-  const agreementsNav = !!session && !!isCustomer && !opts.admin && (await agreementsAccess(c.env, session.email));
-  const legacyToolsNav = !!session && !!isCustomer && !opts.admin && !!(await c.env.DB.prepare(
-    'SELECT 1 AS found FROM tool_projects p JOIN customers c ON c.id = p.customer_id WHERE c.email = ? LIMIT 1',
-  ).bind(session.email).first());
+  if (!session) return;
+  const admin = isAdmin(c.env, session.email);
+  if (opts.kasse && !admin) return { type: 'staff' };
+
+  const customer = opts.isCustomer === false ? null : await getCustomerByEmail(c.env.DB, session.email);
+  if (admin && (opts.admin || !customer)) return { type: 'admin', customer: !!customer };
+  if (!customer || opts.admin) return;
+
+  const [subscription, agreements, legacy] = await Promise.all([
+    getCurrentSubscription(c.env.DB, customer.id),
+    agreementsAccess(c.env, session.email),
+    c.env.DB.prepare('SELECT 1 FROM tool_projects WHERE customer_id = ? LIMIT 1').bind(customer.id).first(),
+  ]);
+  const calendar = await getBookingCalendarAccessForCustomer(c.env.DB, customer, subscription).catch(() => null);
+  return { type: 'customer', admin, calendar: !!calendar, agreements, complimentary: isComplimentary(subscription), legacy: !!legacy };
+}
+
+/** The standalone tools keep their public header for guests. */
+export async function toolHeader(c: Context<AppEnv>, nav: NavKey, lang?: 'da' | 'en' | 'sv'): Promise<string> {
+  const menu = await portalMenu(c, {});
+  if (!menu) return '';
+  if (menu.type === 'admin' && nav === 'legacy') nav = 'admin-logistik';
+  return String(portalHeader({ menu, nav, lang, email: c.get('session')?.email, csrf: c.get('csrf'), path: c.req.path }));
+}
+
+export async function render(c: Context<AppEnv>, title: string, body: H, opts: RenderOptions = {}) {
   return c.html(
     layout(
       {
         title,
-        email: session?.email ?? null,
+        email: c.get('session')?.email,
         csrf: c.get('csrf'),
         nav: opts.nav,
         path: c.req.path,
-        isAdmin: admin,
-        customerNav: !!session && !!isCustomer && !opts.admin,
-        complimentaryNav,
-        legacyToolsNav,
-        bookingCalendarNav,
-        adminNav: !!opts.admin && admin,
-        agreementsNav,
-        // Kassens medarbejdere uden for ADMIN_EMAILS ser kun kassen
-        staffNav: !!opts.kasse && !admin && !!session,
+        menu: await portalMenu(c, opts),
         kasse: opts.kasse,
         refresh: opts.refresh,
       },

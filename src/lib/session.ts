@@ -45,8 +45,8 @@ export function isAdmin(env: Env, email: string | null | undefined): boolean {
   return !!email && parseAdminEmails(env).has(email.toLowerCase());
 }
 
-/** Indlæser session fra cookie og sørger for et CSRF-token (sessionens eller et anonymt). */
-export const sessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+/** Read an existing login without issuing an anonymous CSRF cookie for public pages. */
+export async function readSession(c: Context<AppEnv>): Promise<SessionInfo | null> {
   let session: SessionInfo | null = null;
   const raw = getCookie(c, cookieName(c, 'vk_session'));
   if (raw && raw.length >= 32 && raw.length <= 128) {
@@ -64,6 +64,12 @@ export const sessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
       }
     }
   }
+  return session;
+}
+
+/** Indlæser session fra cookie og sørger for et CSRF-token (sessionens eller et anonymt). */
+export const sessionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const session = await readSession(c);
   c.set('session', session);
 
   if (session) {

@@ -1,11 +1,25 @@
 import { PORTAL_THEME_COLOR } from './portal-theme';
+import { portalHeaderAssets } from './portal-header';
+
+export function logisticsNavKey(path: string) {
+  switch (path.split('/')[2]) {
+    case 'mine': return 'mine';
+    case 'vaerktoejer': return 'beregnere';
+    case 'excel': return 'excel';
+    case 'om': return 'om';
+    default: return 'logistik';
+  }
+}
 
 // The calculator HTML is mirrored from the standalone website. Apply the portal
 // presentation to its common document shell without modifying the source bundle.
-export function logisticsPortalPage(html: string): string {
+export function logisticsPortalPage(html: string, header = ''): string {
+  if (header) {
+    html = html.replace(/<header class="site-header">[\s\S]*?<\/header>/, () => header);
+  }
   return html.replace(/<html\b([^>]*)>/i, '<html$1 class="portal-theme">')
     .replace(/<meta name="theme-color" content="[^"]*">/, '')
-    .replace('</head>', `<meta name="theme-color" content="${PORTAL_THEME_COLOR}"><link rel="stylesheet" href="/static/portal-theme.css?v=1" media="screen"><link rel="stylesheet" href="/logistik/assets/portal.css?v=1" media="screen"></head>`);
+    .replace('</head>', `<meta name="theme-color" content="${PORTAL_THEME_COLOR}"><link rel="stylesheet" href="/static/portal-theme.css?v=1" media="screen"><link rel="stylesheet" href="/logistik/assets/portal.css?v=1" media="screen">${header ? portalHeaderAssets() : ''}</head>`);
 }
 
 export const LOGISTICS_PORTAL_CSS = `

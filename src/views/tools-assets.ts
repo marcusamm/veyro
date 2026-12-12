@@ -11,6 +11,14 @@ export const TOOLS_CSS = String.raw`
     --orange:var(--accent); --green:var(--ok);
   }
   .portal-theme .brand-mark { background:var(--surface); color:var(--ink); border:1px solid var(--line-strong) }
+  .tools-subnav {
+    max-width:1440px; padding-block:12px; flex-wrap:wrap; gap:8px 18px; justify-content:space-between;
+  }
+  @media (min-width:1450px) { .tools-subnav { padding-inline:60px } }
+  .tools-subnav > nav { margin:0; width:auto; order:0; flex-wrap:wrap; gap:4px 18px }
+  .tools-subnav > nav a { padding-block:8px }
+  .tools-subnav > nav a:hover { color:var(--accent) }
+  .tools-subnav .header-actions { margin-left:0 }
   .portal-theme .skip-link { color:var(--bg) }
   .portal-theme .button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent) }
   .portal-theme .button.primary:hover { background:var(--active); border-color:var(--active) }

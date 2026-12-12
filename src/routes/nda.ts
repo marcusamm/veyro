@@ -68,6 +68,7 @@ const testLabel = (c: Context<Vars>) => (isTestEnv(c.env) ? c.env.TEST_LABEL || 
 const notFound = (c: Context<Vars>) =>
   render(r(c), 'Ikke fundet', errorPage('Aftalen findes ikke', 'Aftalen findes ikke, eller du har ikke adgang til den.', { href: BASE, label: 'Til fortrolighedsaftaler' }), {
     status: 404,
+    nav: 'aftaler',
     isCustomer: true,
   });
 

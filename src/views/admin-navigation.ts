@@ -1,4 +1,5 @@
 import { html } from 'hono/html';
+import { areaMenu, logisticsLinks } from './area-navigation';
 
 const areas = [
   {
@@ -41,15 +42,11 @@ type AdminLink = typeof areas[number]['links'][number];
 export type AdminNavKey = AdminLink['keys'][number];
 
 export function adminAreaMenu(nav: string | undefined, path: string | undefined) {
-  const isCurrent = (link: AdminLink) => link.keys.some(key => key === nav);
-  return html`<nav class="admin-menu" aria-label="Adminområder">
-    <div class="wrap"><div class="admin-menu-groups">${areas.map(area => html`
-      <details name="admin-area">
-        <summary${area.links.some(isCurrent) ? html` aria-current="location"` : ''}>${area.label}</summary>
-        <ul>${area.links.map(link => html`<li><a href="${link.href}"${isCurrent(link)
-          ? html` aria-current="${path === link.href ? 'page' : 'location'}"` : ''}>${link.label}</a></li>`)}</ul>
-      </details>`)}</div></div>
-  </nav>`;
+  // Admins without a customer account can still open the calculator from Testmappe.
+  const groups = path?.startsWith('/logistik/') ? areas.map(area =>
+    area.label === 'Testmappe' ? { ...area, links: [...area.links, ...logisticsLinks] } : area,
+  ) : areas;
+  return areaMenu('Adminområder', groups, nav, path);
 }
 
 export function adminAreaOverview() {
