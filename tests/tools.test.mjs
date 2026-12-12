@@ -75,6 +75,11 @@ describe('Replacement and access to earlier plans', () => {
   it.each([['da', 'Åbn logistikberegneren'], ['en', 'Open the logistics calculator'], ['sv', 'Öppna logistikkalkylatorn']])('keeps earlier plans reachable with a replacement notice in %s', async (lang, label) => {
     const page = await anna.get(`/tools/legacy?lang=${lang}`);
     expect(page.status).toBe(200);
+    expect(page.html).toContain('<header class="portal-header');
+    expect(page.html).not.toContain('class="tools-brand"');
+    expect(page.html.match(/action="\/tools\/logout"/g)).toHaveLength(1);
+    expect(page.html).toContain(`href="/tools/legacy?lang=${lang}" lang="${lang}"`);
+    expect(page.html).toContain(`/tools/legacy?lang=${lang}#templates`);
     expect(page.html).toContain(`href="/logistik/">${label}`);
     expect(page.html).toContain(`/tools/legacy?lang=${lang}#plans`);
   });
@@ -197,6 +202,8 @@ describe('Private planning workspaces', () => {
   it('requires sign-in for reading, creating and previewing private work', async () => {
     const client = new Client(stack.base);
     const home = await client.get('/tools/legacy?lang=en');
+    expect(home.html).toContain('class="tools-brand"');
+    expect(home.html).not.toContain('portal-header');
     const csrf = csrfFrom(home.html);
     expect((await client.get('/tools/projects/00000000-0000-0000-0000-000000000000?lang=en')).status).toBe(303);
     expect((await client.post('/tools/projects', { _csrf: csrf, templateId: 'stock', name: 'TEST', lang: 'en' })).status).toBe(303);
@@ -211,6 +218,9 @@ describe('Private planning workspaces', () => {
     expect(JSON.parse(row.data_json)).toEqual(createPlanningData(templateId));
     const page = await anna.get(location);
     expect(page.status).toBe(200);
+    expect(page.html).toContain('<header class="portal-header');
+    expect(page.html).toContain(`href="/tools/projects/${id}?lang=sv"`);
+    expect(page.html).toContain('/tools/legacy?lang=en#plans');
     expect(page.headers.get('cache-control')).toContain('no-store');
     expect(page.html).toContain(`TEST ${templateId}`);
   });

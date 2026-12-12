@@ -6,6 +6,7 @@ import { escapeHtml, sendEmail } from '../lib/email';
 import { createPlanningData, isPlanningTemplateId, validatePlanningData, type PlanningData } from '../lib/planning';
 import { consumeLoginToken, createLoginToken, createSession, destroySession } from '../lib/session';
 import { archiveToolProject, createToolProject, getToolProject, listToolProjects, saveToolProject, type ToolCurrency, type ToolProject } from '../lib/tools-store';
+import { toolHeader } from '../render';
 import { toolsPage, planningResults } from '../views/tools';
 import { toolsCopy } from '../views/tools-copy';
 
@@ -37,11 +38,16 @@ async function owner(c: C): Promise<CustomerRow | null> {
 }
 async function home(c: C, lang: Language, extra: { error?: string; notice?: string; name?: string; view?: 'home' | 'sent' | 'verify'; token?: string; devLink?: string } = {}, status: 200 | 400 | 404 | 409 | 429 | 503 = 200) {
   const customer = await owner(c);
+  const [projects, portalHeader] = await Promise.all([
+    customer ? listToolProjects(c.env.DB, customer.id) : [],
+    toolHeader(c, 'legacy', lang),
+  ]);
   return c.html(toolsPage({ lang, csrf: c.get('csrf'), email: c.get('session')?.email ?? null,
-    projects: customer ? await listToolProjects(c.env.DB, customer.id) : [], view: 'home', ...extra }), status);
+    projects, portalHeader, view: 'home', ...extra }), status);
 }
 async function workspace(c: C, lang: Language, project: ToolProject, extra: { error?: string; notice?: string } = {}, status: 200 | 400 | 409 | 429 = 200) {
-  return c.html(toolsPage({ lang, csrf: c.get('csrf'), email: c.get('session')!.email, projects: [], view: 'workspace', project, ...extra }), status);
+  const portalHeader = await toolHeader(c, 'legacy', lang);
+  return c.html(toolsPage({ lang, csrf: c.get('csrf'), email: c.get('session')!.email, projects: [], portalHeader, view: 'workspace', project, ...extra }), status);
 }
 async function writeAllowed(c: C): Promise<boolean> {
   const session = c.get('session');

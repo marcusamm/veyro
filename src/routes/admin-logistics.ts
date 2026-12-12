@@ -5,7 +5,7 @@ import { render } from '../render';
 import { adminGuard } from './admin-guard';
 
 const logistics = new Hono<AppEnv>();
-const nav = { admin: true, isCustomer: false, nav: 'admin-logistik' } as const;
+const nav = { admin: true, nav: 'admin-logistik' } as const;
 const base = '/admin/logistik';
 const movements = [
   { path: 'modtag-varer', title: 'Modtag varer', quantity: 'Modtaget antal', preview: 'Modtagelse' },

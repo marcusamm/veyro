@@ -3,15 +3,16 @@ import { bodyLimit } from 'hono/body-limit';
 import type { AppEnv, Env } from './env';
 import { cleanup } from './lib/db';
 import { logError } from './lib/errlog';
-import { csrfMiddleware, sessionMiddleware } from './lib/session';
-import { render } from './render';
+import { csrfMiddleware, readSession, sessionMiddleware } from './lib/session';
+import { render, toolHeader } from './render';
 import account from './routes/account';
 import bookingCalendar from './routes/booking-calendar';
 import admin from './routes/admin';
 import auth from './routes/auth';
 import tools from './routes/tools';
 import logistics from './routes/logistics';
-import { LOGISTICS_PORTAL_CSS, logisticsPortalPage } from './views/logistics-portal-theme';
+import { LOGISTICS_PORTAL_CSS, logisticsNavKey, logisticsPortalPage } from './views/logistics-portal-theme';
+import { PORTAL_HEADER_CSS, PORTAL_HEADER_JS } from './views/portal-header-assets';
 import { TOOLS_CSS, TOOLS_JS } from './views/tools-assets';
 import card from './routes/card';
 import offer from './routes/offer';
@@ -103,6 +104,8 @@ app.use('*', async (c, next) => {
 const STATIC_CACHE = 'public, max-age=3600';
 app.get('/static/agreement-signing.js', c => c.body(signingCanvasJs, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/portal-theme.css', (c) => c.body(PORTAL_THEME_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
+app.get('/static/portal-header.css', (c) => c.body(PORTAL_HEADER_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
+app.get('/static/portal-header.js', (c) => c.body(PORTAL_HEADER_JS, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/app.css', (c) => c.body(CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/tools.css', (c) => c.body(TOOLS_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/static/tools.js', (c) => c.body(TOOLS_JS, 200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
@@ -121,8 +124,7 @@ app.get('/favicon.ico', (c) => c.redirect('/favicon.svg', 301));
 app.get('/robots.txt', (c) => c.text(logisticsRobots(new URL(c.req.url), c.env.APP_URL), 200, { 'Cache-Control': STATIC_CACHE }));
 app.get('/healthz', (c) => c.text('ok'));
 
-// Anonymous logistics tools and the account shell contain no identity or saved data.
-// Serve them before cookies/database middleware; account APIs/auth always continue below.
+// Public calculators do not create cookies. Only a verified session gets a private page header.
 app.get('/logistik', (c) => c.redirect('/logistik/', 308));
 app.get('/logistik/assets/portal.css', (c) => c.body(LOGISTICS_PORTAL_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': STATIC_CACHE }));
 app.get('/logistik/*', async (c, next) => {
@@ -141,7 +143,18 @@ app.get('/logistik/*', async (c, next) => {
     headers.delete('Content-Length');
     headers.delete('ETag');
     headers.delete('Last-Modified');
-    return new Response(logisticsPortalPage(await response.text()), { status: response.status, headers });
+    headers.append('Vary', 'Cookie');
+    let header = '';
+    const session = await readSession(c);
+    if (session) {
+      headers.set('Cache-Control', 'private, no-store');
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+      c.set('session', session);
+      c.set('csrf', session.csrf);
+      header = await toolHeader(c, logisticsNavKey(c.req.path));
+    }
+    // Include a renewed session cookie, if readSession extended the administrator's login.
+    return c.newResponse(logisticsPortalPage(await response.text(), header), { status: response.status, headers });
   }
   return new Response(response.body, { status: response.status, headers });
 });

@@ -1,64 +1,19 @@
 import { html } from 'hono/html';
-import { adminAreaMenu, type AdminNavKey } from './admin-navigation';
 import { PORTAL_THEME_COLOR } from './portal-theme';
-import { brandMark } from './brand-mark';
+import { portalHeader, portalHeaderAssets, type HeaderOpts } from './portal-header';
 
+export type { NavKey } from './portal-header';
 export type H = ReturnType<typeof html>;
 
-export type NavKey = 'overblik' | 'kalender' | 'aftaler' | 'fuldmagter' | 'plan' | 'fakturaer' | 'henvendelser' | 'admin' | AdminNavKey;
-
-export interface LayoutOpts {
+export interface LayoutOpts extends HeaderOpts {
   title: string;
-  email?: string | null;
-  csrf?: string;
-  nav?: NavKey;
-  isAdmin?: boolean;
-  /** Vis kunde-navigation (kun når brugeren er kunde) */
-  customerNav?: boolean;
-  /** Verified booking workspace membership and a current valid customer contract. */
-  bookingCalendarNav?: boolean;
-  /** Gratis særaftaler har ikke selvbetjent planskift eller kortopsætning. */
-  complimentaryNav?: boolean;
-  /** Kun konti med planer fra den tidligere værktøjsløsning. */
-  legacyToolsNav?: boolean;
-  adminNav?: boolean;
-  path?: string;
-  /** Vis "Aftaler og dokumenter" (kunden har adgang til fuldmagter eller har dokumenter) */
-  agreementsNav?: boolean;
-  /** Medarbejder i kassen uden adgang til resten af admin: kun kassens menupunkt */
-  staffNav?: boolean;
   /** Kassens sider: bred side og kassens stylesheet og script */
   kasse?: boolean;
   /** Genindlæs siden efter så mange sekunder (fx mens et baggrundsjob kører) */
   refresh?: number;
 }
 
-function navLink(href: string, label: string, active: boolean, short?: string): H {
-  const text = short ? html`<span class="long">${label}</span><span class="short" aria-hidden="true">${short}</span>` : label;
-  return html`<li><a href="${href}"${short ? html` aria-label="${label}"` : ''}${active ? html` aria-current="page"` : ''}>${text}</a></li>`;
-}
-
 export function layout(opts: LayoutOpts, body: H): H {
-  const loggedIn = !!opts.email;
-  let navItems: H[] = [];
-  if (!opts.adminNav && opts.customerNav) {
-    navItems = [
-      navLink('/konto', 'Overblik', opts.nav === 'overblik'),
-      ...(opts.bookingCalendarNav ? [navLink('/konto/kalender', 'Kalender', opts.nav === 'kalender')] : []),
-      navLink('/logistik/', 'Logistikberegner', false),
-      ...(opts.complimentaryNav ? [] : [navLink('/konto/plan', 'Skift plan', opts.nav === 'plan')]),
-      navLink('/konto/fakturaer', opts.complimentaryNav ? 'Fakturaer' : 'Fakturaer og betaling', opts.nav === 'fakturaer', 'Fakturaer'),
-      navLink('/konto/henvendelser', 'Ændringsønsker og support', opts.nav === 'henvendelser', 'Support'),
-    ];
-    if (opts.legacyToolsNav) navItems.push(navLink('/tools/legacy?lang=da', 'Tidligere gemte planer', false));
-    if (opts.agreementsNav) navItems.push(navLink('/konto/aftaler', 'Aftaler og dokumenter', opts.nav === 'aftaler' || opts.nav === 'fuldmagter', 'Aftaler'));
-    if (opts.isAdmin) navItems.push(navLink('/admin', 'Admin', false));
-  } else if (opts.staffNav) {
-    navItems = [navLink('/admin/kasse', 'Kasse', opts.nav === 'admin-kasse')];
-  } else if (!opts.adminNav && loggedIn && opts.isAdmin) {
-    navItems = [navLink('/admin', 'Admin', false)];
-  }
-
   return html`<!doctype html>
 <html lang="da" class="portal-theme">
 <head>
@@ -72,32 +27,15 @@ ${opts.refresh ? html`<meta http-equiv="refresh" content="${String(opts.refresh)
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icon.png">
 <link rel="preload" href="/static/inter-tight.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/app.css?v=11">
-<script src="/static/app.js?v=3" defer></script>
+<link rel="stylesheet" href="/static/app.css?v=12">
+<script src="/static/app.js?v=4" defer></script>
 ${opts.kasse ? html`<link rel="stylesheet" href="/static/kasse.css?v=3">
 <script src="/static/kasse.js?v=1" defer></script>` : ''}
+${portalHeaderAssets()}
 </head>
 <body${opts.kasse ? html` class="kasse"` : ''}>
 <a class="skip" href="#indhold">Spring til indhold</a>
-<header class="site-header${opts.adminNav ? ' admin-header' : ''}">
-  <div class="wrap">
-    <a class="logo veyro-brand-lockup" href="${opts.adminNav ? '/admin' : loggedIn ? '/konto' : '/login'}" aria-label="${opts.adminNav ? 'Veyro – adminoversigt' : 'Veyro kundepanel – forside'}">${brandMark()}<span class="veyro-brand-wordmark">Veyro<span class="veyro-brand-dot">.</span></span></a>
-    <div class="header-right">
-      ${opts.adminNav && opts.customerNav ? html`<a href="/konto">Til kundepanel</a>` : ''}
-      ${loggedIn
-        ? html`<span class="who" title="${opts.email}">${opts.email}</span>
-          <form method="post" action="/logout" class="inline">
-            <input type="hidden" name="_csrf" value="${opts.csrf ?? ''}">
-            <button class="btn btn-secondary btn-small" type="submit">Log ud</button>
-          </form>`
-        : html`<a class="btn btn-secondary btn-small" href="https://veyro.dk/pages/kontakt#formular">Få et tilbud</a>`}
-    </div>
-  </div>
-  ${opts.adminNav && opts.nav !== 'admin' ? adminAreaMenu(opts.nav, opts.path) : ''}
-  ${navItems.length
-    ? html`<nav class="nav" aria-label="Hovedmenu"><div class="wrap"><ul>${navItems}</ul></div></nav>`
-    : ''}
-</header>
+${portalHeader(opts)}
 <main id="indhold">
   <div class="wrap">${body}</div>
 </main>

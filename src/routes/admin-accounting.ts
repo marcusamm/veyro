@@ -38,7 +38,7 @@ r.use('/bogfoering/*', guard);
 // Do not turn database failures into success redirects or expose SQL/file contents.
 r.onError(async (error, c) => {
   if (!(error instanceof AccountingError)) console.error('Accounting request failed:', error.name);
-  return render(c, 'Bogføring', errorPage('Handlingen blev ikke gennemført', error instanceof AccountingError ? error.message : 'Der opstod en fejl. Genindlæs siden og kontrollér status, før du prøver igen.', { href: BASE, label: 'Til bogføring' }), { admin: true, isCustomer: false, nav: 'admin-bogfoering', status: error instanceof AccountingError ? error.status : 500 });
+  return render(c, 'Bogføring', errorPage('Handlingen blev ikke gennemført', error instanceof AccountingError ? error.message : 'Der opstod en fejl. Genindlæs siden og kontrollér status, før du prøver igen.', { href: BASE, label: 'Til bogføring' }), { admin: true, nav: 'admin-bogfoering', status: error instanceof AccountingError ? error.status : 500 });
 });
 
 function period(c: Context<AppEnv>) {
@@ -50,7 +50,7 @@ function period(c: Context<AppEnv>) {
 function receiptView(row: ReceiptRow) { return { ...row, reversed: row.reversal_id !== null }; }
 async function page(c: Context<AppEnv>, data: Partial<AccountingPageData> & { tab: AccountingTab }) {
   const accounts = await searchAccounts(c.env.DB);
-  return render(c, 'Bogføring', accountingPage({ csrf: c.get('csrf'), accounts, period: period(c), max_file_mb: 15, ...data }), { admin: true, isCustomer: false, nav: 'admin-bogfoering' });
+  return render(c, 'Bogføring', accountingPage({ csrf: c.get('csrf'), accounts, period: period(c), max_file_mb: 15, ...data }), { admin: true, nav: 'admin-bogfoering' });
 }
 const go = (c: Context<AppEnv>, path: string, message?: string) => c.redirect(path + (message ? `${path.includes('?') ? '&' : '?'}besked=${encodeURIComponent(message)}` : ''), 303);
 type Body = Record<string, string | File | (string | File)[]>;

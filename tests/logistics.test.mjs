@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Client, ROOT, csrfFrom, login, setMockState, startStack } from './harness.mjs';
+import { ADMIN_EMAIL, Client, ROOT, csrfFrom, login, setMockState, startStack } from './harness.mjs';
 import { SAMPLES, tco } from '../src/lib/logistics-calculations.mjs';
 import { TRANSPORT_SAMPLES, transportCalculators } from '../src/lib/logistics-transport-calculations.mjs';
 import { canonicalizeInput } from '../src/lib/logistics-input.mjs';
@@ -104,6 +104,36 @@ describe('Same Veyro account, optional login', () => {
     expect((await client.get('/logistik')).headers.get('location')).toBe('/logistik/');
     const response = await client.get('/logistik/downloads/eoq.xlsx');
     expect(response.status).toBe(200); expect(response.html.slice(0, 2)).toBe('PK');
+  });
+  it('keeps customer navigation private and marks calculator details under Værktøjer', async () => {
+    const guest = new Client(stack.base);
+    for (const [path, current] of [
+      ['/logistik/', 'href="/logistik/" aria-current="page"'],
+      ['/logistik/mine/', 'href="/logistik/mine/" aria-current="page"'],
+      ['/logistik/vaerktoejer/eoq/', 'href="/logistik/vaerktoejer/" aria-current="location"'],
+    ]) {
+      const personal = await anna.get(path);
+      expect(personal.headers.get('cache-control')).toBe('private, no-store');
+      expect(personal.html).toContain('<summary aria-current="location">Værktøjer</summary>');
+      expect(personal.html).toContain(current);
+      expect(personal.html).toContain('action="/logistik/logout"');
+      expect(personal.html.match(/aria-label="Hovedmenu"/g)).toHaveLength(1);
+      const shared = await guest.get(path);
+      expect(shared.headers.get('vary')).toMatch(/Cookie/i);
+      expect(shared.html).not.toContain('portal-header');
+      expect(shared.html).not.toContain('logistics-anna@example.com');
+      expect(shared.html).not.toContain('name="_csrf"');
+    }
+  });
+  it('keeps Testmappe and renews the session when an administrator opens the TCO calculator without a customer account', async () => {
+    const { client } = await login(stack, ADMIN_EMAIL);
+    sql(`UPDATE sessions SET expires_at = unixepoch() + 3600 WHERE email = '${ADMIN_EMAIL}'`);
+    const page = await client.get('/logistik/vaerktoejer/tco/');
+    expect(page.headers.get('cache-control')).toBe('private, no-store');
+    expect(page.headers.get('set-cookie')).toContain('vk_session=');
+    expect(page.html).toContain('<summary aria-current="location">Testmappe</summary>');
+    expect(page.html).toContain('href="/logistik/mine/"');
+    expect(page.html).not.toContain('href="/konto/fakturaer"');
   });
   it('returns an anonymous session without creating a customer or calculation', async () => {
     const client = new Client(stack.base), before = sql('SELECT COUNT(*) AS n FROM customers')[0].n;
