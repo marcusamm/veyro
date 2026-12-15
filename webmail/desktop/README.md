@@ -1,10 +1,10 @@
 # Veyro Mail desktop
 
-Veyro Mail `0.1.0-beta.7` is an Electron desktop app for macOS and Windows. It keeps the existing Veyro Mail interface and adds a compact account rail, independent account sessions, native attachment saving, and a native IMAP/SMTP client for other providers.
+Veyro Mail `0.1.0-beta.9` is an Electron desktop app for macOS and Windows. It ships its own mailbox, calendar and team interface, a compact account rail, keyboard shortcuts, independent account sessions, native attachment saving and an IMAP/SMTP client for other providers.
 
 ## Account support
 
-- **Veyro company accounts:** the existing service at `https://mail.veyro.dk`, including its web login, mail, chat at `/team#chat`, and intranet at `/team#intranet`. Chat and intranet require separate company access and the matching web/backend deployment. Connecting Gmail does not create company membership or a new mailbox.
+- **Veyro company accounts** use the packaged interface for mail, calendar, chat and intranet. Sign-in, sending, fetching new mail, downloading attachments, calendar data and team access require the Veyro services. Chat and intranet require company membership. The administration and AI pages remain hosted.
 - **Other IMAP/SMTP services:** choose the separate provider setup; iCloud/Yahoo presets keep server details out of the normal form, and custom server settings are available explicitly. Password/app-password support depends on provider policy. TLS certificate verification is mandatory; port 143/587 uses required STARTTLS. The native client supports folders, paginated server search, message reading, compose/reply/forward, attachments, read/star/archive/trash, and encrypted local drafts.
 - **Gmail:** choose **Log ind med Google** on the welcome screen or account dialog. There are no email/name/server fields in this flow: verified Google userinfo supplies the local profile, and existing Gmail is connected after IMAP/SMTP verification. Cancellation creates no empty account; an existing Google subject reconnects its account and preserves drafts. Explicitly configured local installers contain Veyro's registered Google Desktop OAuth client, currently in **External / Testing** status. Browser login is beta access for explicitly added Google test users; Google production verification is not complete. Ordinary source/CI builds deliberately contain no Google registration and leave browser login unavailable.
 - **Outlook / Microsoft 365:** requires the implemented browser OAuth flow and a registered Microsoft public-client app. The supplied build leaves this connection button disabled. Tenant policy must also permit IMAP and authenticated SMTP. An ordinary password is not presented as a workaround.
@@ -62,9 +62,9 @@ The default registration path is `oauth-config.local.json` in this directory; `V
 
 | Platform | Installer |
 | --- | --- |
-| Apple Silicon Mac | `dist/Veyro-Mail-0.1.0-beta.7-mac-arm64.dmg` |
-| Intel Mac | `dist/Veyro-Mail-0.1.0-beta.7-mac-x64.dmg` |
-| Windows x64 | `dist/Veyro-Mail-0.1.0-beta.7-win-x64.exe` |
+| Apple Silicon Mac | `dist/Veyro-Mail-0.1.0-beta.9-mac-arm64.dmg` |
+| Intel Mac | `dist/Veyro-Mail-0.1.0-beta.9-mac-x64.dmg` |
+| Windows x64 | `dist/Veyro-Mail-0.1.0-beta.9-win-x64.exe` |
 | Integrity checks | `dist/SHA256SUMS.txt` |
 
 Mac installers contain a drag-to-Applications app. The Windows installer uses NSIS, offers an installation directory, and installs per user. Uninstallation deliberately retains user data; use **Fjern fra computeren** in the app to remove a saved account and its local data.
@@ -83,10 +83,10 @@ The installed app checks Veyro’s HTTPS update feed. Under **Indstillinger → 
 
 ### Publish an update
 
-From the release Mac, bump the version in this directory (including `package-lock.json`), review the diff and run the release command. For example, the version following beta.7 is:
+From the release Mac, bump the version in this directory (including `package-lock.json`), review the diff and run the release command. For example, the version following beta.9 is:
 
 ```sh
-npm version 0.1.0-beta.8 --no-git-tag-version --ignore-scripts
+npm version 0.1.0-beta.10 --no-git-tag-version --ignore-scripts
 npm run release:desktop
 ```
 
@@ -131,10 +131,16 @@ Endpoints, scopes and redirect paths are fixed in `oauth.cjs`; renderer input ca
 
 Google authorization needs no typed identity. The app fetches `https://openidconnect.googleapis.com/v1/userinfo` using the access token, requires `email_verified: true` and a valid stable `sub`, and derives email/name from that response. It does not decode or trust unvalidated ID-token claims or load the profile picture. The stable subject identifies an existing Google profile; a legacy connection can be migrated only when its mailbox and fixed Gmail server settings match. The token must pass verification against Google's fixed IMAP/SMTP hosts before a profile is saved. Microsoft still needs a typed mailbox hint if a registration is supplied. See [Google's UserInfo reference](https://developers.google.com/identity/openid-connect/reference). Refresh tokens and access tokens stay in the OS-encrypted vault; only provider availability and public account settings reach the renderer. OAuth tests use synthetic callbacks and token responses. Real Google consent, verified identity, folder/first-page loading and restart persistence passed on the configured arm64 beta. Refresh-token rotation/expiry and mail delivery still need deliberate live validation; Microsoft has not been registered or live-tested.
 
+## Working offline with a company account
+
+Choose **Forbliv logget ind** and open the mailbox online at least once. After a successful device registration the desktop app keeps folder and label data, up to 12 first pages of unfiltered folders, up to 50 opened messages (500 KiB each) and one text draft per mailbox. IndexedDB stores encrypted records using a non-exportable AES-GCM key per mailbox slot. Anyone with access to the unlocked desktop profile may read those copies in the app. A session-only sign-in does not enable this cache. Logging out, removing the account or receiving a definitive session denial clears the local copy.
+
+**Fortsæt kladde** reopens the draft. Select local files again after restarting. The app never queues an offline send. Use **Synkroniser** when the connection returns and explicitly press **Send mail**. The app also checks for reconnection when the network returns. Use Cmd+N or Ctrl+N to compose and Cmd+F or Ctrl+F to search the current folder online.
+
 ## Security and local data
 
 - Every Veyro account has a unique persistent Chromium partition. Adding a second account never copies another account's cookies or local storage.
-- Remote Veyro pages load only from `https://mail.veyro.dk`, with sandboxing, context isolation and Node integration disabled. They receive **no preload or desktop bridge**. The website's own authenticated API remains unchanged.
+- Each company session serves a fixed set of files from `app.asar` at the existing mailbox origin. This preserves the session and device key. The company renderer uses sandboxing and context isolation with Node integration disabled and no preload or desktop bridge. The authenticated API remains on `https://mail.veyro.dk`.
 - The local shell and native mail client use different `veyro://` origins and fixed packaged resources. IPC checks the exact document, WebContents and main frame; a sender cannot choose a different account's identity.
 - Native account credentials, OAuth tokens and drafts use Electron's asynchronous OS-backed `safeStorage`; unsupported/plaintext storage backends are refused. Metadata in `accounts.json` contains only IDs, labels and account kind. This protects data at rest, not against someone already controlling the logged-in OS user.
 - Changing an endpoint or username requires a new password; a blank password only reuses an existing credential for the exact previous host, port, TLS mode and username.

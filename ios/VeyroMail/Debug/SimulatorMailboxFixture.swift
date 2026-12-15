@@ -23,6 +23,7 @@ private final class SimulatorMailboxProtocol: URLProtocol, @unchecked Sendable {
     private static let cookie = "__Host-veyro_session=fixture-mail-session"
     private static let csrf = "fixture-mail-csrf"
     private static let inbox = "SU5CT1g"
+    private static let sent = "U2VudA"
     private static let identifier = "41.7"
 
     // Intercept every request from the injected session, including unexpected URLs.
@@ -97,9 +98,21 @@ private final class SimulatorMailboxProtocol: URLProtocol, @unchecked Sendable {
             return Reply(json: ["events": events, "companyCalendar": ["name": "AJ Auto", "domain": "kontor.example", "scope": scope],
                                 "workshop": true, "truncated": false])
         case ("GET", "/api/folders"):
-            return Reply(json: ["folders": [["id": Self.inbox, "name": "INBOX", "role": "inbox", "unread": 1]]])
+            return Reply(json: ["folders": [
+                ["id": Self.inbox, "name": "INBOX", "role": "inbox", "unread": 1],
+                ["id": Self.sent, "name": "Sent", "role": "sent", "unread": 0]
+            ]])
         case ("GET", "/api/messages") where url.query == "folder=" + Self.inbox:
             return Reply(json: ["messages": [summary], "nextCursor": NSNull()])
+        case ("GET", "/api/messages") where url.query == "folder=" + Self.sent:
+            var sent = summary
+            sent["id"] = "51.1"
+            sent["from"] = Self.address
+            sent["to"] = Self.sender
+            sent["subject"] = "Re: Plan for tirsdag"
+            sent["snippet"] = "Jeg har set planen."
+            sent["unread"] = false
+            return Reply(json: ["messages": [sent], "nextCursor": NSNull()])
         case ("GET", "/api/messages/" + Self.identifier) where url.query == "folder=" + Self.inbox:
             var detail = summary
             detail["unread"] = false

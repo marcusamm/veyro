@@ -1,6 +1,6 @@
 {
   "name": "veyro-mail-desktop",
-  "version": "0.1.0-beta.7",
+  "version": "0.1.0-beta.9",
   "description": "Veyro Mail — mail, teamchat og intranet på dit skrivebord",
   "author": "Veyro",
   "private": true,
@@ -49,7 +49,18 @@
       "!*.test.cjs",
       "!scripts/**",
       "!tests/**",
-      "!dist/**"
+      "!dist/**",
+      {
+        "from": "../assets",
+        "to": "company-web",
+        "filter": [
+          "inbox.html", "calendar.html", "team.html", "message-frame.html",
+          "theme.css", "theme.js", "device-login.js", "mail-notifications.js", "organizer.js",
+          "inbox.css", "inbox.js", "calendar.css", "calendar.js", "team.css", "team.js",
+          "message-frame.js", "favicon.svg", "manrope.woff2", "Manrope-OFL.txt",
+          "mail.webmanifest", "mail-icon-192.png", "mail-icon-512.png"
+        ]
+      }
     ],
     "electronFuses": {
       "runAsNode": false,

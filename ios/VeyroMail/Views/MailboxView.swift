@@ -27,7 +27,8 @@ struct MailboxView: View {
     @State private var failedNextPage = false
     @State private var mutating = Set<MailLocation>()
     @State private var compose: ComposeSeed?
-    @State private var notice: String?
+    @State private var path: [MailLocation] = []
+    @State private var notice: MailNotice?
     @AppStorage("mail-notification-question-dismissed") private var dismissedNotificationQuestion = false
     @Environment(\.openURL) private var openURL
 
@@ -37,7 +38,7 @@ struct MailboxView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if notifications.permission == .notDetermined && !dismissedNotificationQuestion {
                     Section("Vil du have besked om nye mails?") {
@@ -122,15 +123,23 @@ struct MailboxView: View {
         .sheet(item: $compose) { seed in
             ComposeMailView(store: store, seed: seed, didSend: sent)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .onChange(of: compose?.id) { _, id in
+            if id != nil { notice = nil }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
             if let notice {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(notice).font(.subheadline)
-                    Spacer()
-                    Button { self.notice = nil } label: { Label("Luk", systemImage: "xmark").labelStyle(.iconOnly) }
-                }
-                .padding().background(.regularMaterial)
+                MailNoticeBanner(notice: notice, showSent: showSentAction) { self.notice = nil }
             }
+        }
+    }
+
+    private var showSentAction: (() -> Void)? {
+        guard let sent = notice?.sentFolder(in: folders) else { return nil }
+        return {
+            path = []
+            search = ""
+            folderID = sent.id
+            notice = nil
         }
     }
 
@@ -269,7 +278,7 @@ struct MailboxView: View {
     private func change(_ action: MailAction, at location: MailLocation) {
         Task {
             do { try await apply(action, at: location) }
-            catch { if !Task.isCancelled { notice = error.localizedDescription } }
+            catch { if !Task.isCancelled { notice = MailNotice(error: error.localizedDescription) } }
         }
     }
 
@@ -290,11 +299,7 @@ struct MailboxView: View {
     }
 
     private func sent(_ result: SendReceipt) {
-        var lines = [result.warning ?? (result.savedCopy ? "Mailen er sendt." : "Mailen er sendt, men en kopi kunne ikke gemmes i Sendt.")]
-        if let refused = result.refused, !refused.isEmpty {
-            lines.append("Afvist for " + refused.joined(separator: ", ") + ".")
-        }
-        notice = lines.joined(separator: " ")
+        notice = MailNotice(receipt: result)
         if folder?.role == "sent" { Task { await fetch(key) } }
     }
 }

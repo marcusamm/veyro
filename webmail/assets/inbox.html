@@ -21,7 +21,7 @@
     <a class="brand" href="./" aria-label="Veyro Mail, startside"><img src="/favicon.svg" width="34" height="34" alt=""><span>Veyro <b>Mail</b></span></a>
     <nav class="app-links" aria-label="Veyro Mail">
       <a data-mailbox-page class="app-tab calendar-tab" href="calendar">Kalender</a>
-      <a class="app-tab" href="/download">Hent appen</a>
+      <a class="app-tab download-tab" href="/download">Hent appen</a>
       <a class="entry-home" href="https://veyro.dk/" aria-label="Veyros hjemmeside">Veyro.dk</a>
     </nav>
     <details id="account" class="account" hidden>
@@ -40,6 +40,7 @@
         <button type="button" id="open-recovery-settings">Gendannelsesmail</button>
         <a data-mailbox-page href="ai">AI-forbindelser</a>
         <a data-mailbox-page href="administration" id="open-administration" hidden>Mailadministration</a>
+        <a class="mobile-download" href="/download">Hent appen</a>
         <button type="button" id="sign-out">Log ud</button>
       </div>
     </details>
@@ -110,6 +111,11 @@
       <div class="mail-art" aria-hidden="true"><div class="envelope"><div class="envelope-flap"></div><img src="/favicon.svg" alt="" width="48" height="48"><span class="postmark">mail.veyro.dk</span></div></div>
     </div>
   </main>
+  <div id="notice" class="notice" hidden>
+    <span id="notice-text" role="status" aria-atomic="true"></span>
+    <button id="show-sent" class="inline-action" type="button" hidden>Vis Sendt</button>
+    <button id="close-notice" class="icon-button" type="button" aria-label="Luk besked"><span class="glyph" data-icon="close" aria-hidden="true"></span></button>
+  </div>
   <main id="workspace" class="workspace" data-reader="false" hidden>
     <nav class="folders" aria-label="Mailmapper">
       <button type="button" id="compose" class="primary compose"><span class="glyph" data-icon="write" aria-hidden="true"></span><span>Skriv mail</span></button>
@@ -255,26 +261,28 @@
   <dialog id="composer" aria-labelledby="compose-title">
     <form id="draft" method="post">
       <div class="compose-head"><h2 id="compose-title">Ny mail</h2><button id="close-compose" class="icon-button" type="button" aria-label="Luk kladde" title="Luk kladde"><span class="glyph" data-icon="close" aria-hidden="true"></span></button></div>
-      <label for="recipient">Til</label><input id="recipient" type="text" autocomplete="off" inputmode="email" maxlength="4000" required>
-      <label for="cc">Cc</label><input id="cc" type="text" autocomplete="off" inputmode="email" maxlength="4000">
-      <label for="subject">Emne</label><input id="subject" type="text" maxlength="500">
-      <label for="body">Besked</label><textarea id="body" rows="8" maxlength="500000" required></textarea>
-      <div class="compose-files" role="group" aria-labelledby="attachment-caption">
-        <span id="attachment-caption">Vedhæft fra</span>
-        <button id="attach-files" type="button" disabled class="secondary" aria-describedby="attachment-limit"><span class="glyph" data-icon="clip" aria-hidden="true"></span>Arkiver</button>
-        <button id="attach-photos" type="button" disabled class="secondary" aria-describedby="attachment-limit">Billeder</button>
-        <span class="file-note" id="attachment-limit">Maks. 30 filer og 16 MiB i alt</span>
-        <input id="attachment-input" type="file" disabled multiple hidden aria-label="Vælg vedhæftede filer">
-        <input id="photo-input" type="file" accept="image/*" disabled multiple hidden aria-label="Vælg billeder">
+      <div class="draft-fields">
+        <label for="recipient">Til</label><input id="recipient" type="text" autocomplete="off" inputmode="email" maxlength="4000" required>
+        <label for="cc">Cc</label><input id="cc" type="text" autocomplete="off" inputmode="email" maxlength="4000">
+        <label for="subject">Emne</label><input id="subject" type="text" maxlength="500">
+        <label for="body">Besked</label><textarea id="body" rows="8" maxlength="500000" required></textarea>
+        <div class="compose-files" role="group" aria-labelledby="attachment-caption">
+          <span id="attachment-caption">Vedhæft fra</span>
+          <button id="attach-files" type="button" disabled class="secondary" aria-describedby="attachment-limit"><span class="glyph" data-icon="clip" aria-hidden="true"></span>Arkiver</button>
+          <button id="attach-photos" type="button" disabled class="secondary" aria-describedby="attachment-limit">Billeder</button>
+          <span class="file-note" id="attachment-limit">Maks. 30 filer og 16 MiB i alt</span>
+          <input id="attachment-input" type="file" disabled multiple hidden aria-label="Vælg vedhæftede filer">
+          <input id="photo-input" type="file" accept="image/*" disabled multiple hidden aria-label="Vælg billeder">
+        </div>
+        <ul id="draft-files" aria-label="Valgte vedhæftede filer" aria-live="polite" hidden></ul>
+        <p class="error" id="attachment-error" role="alert" hidden></p>
+        <p id="forward-files" class="file-note" hidden></p>
+        <p class="error" id="send-error" role="alert" hidden></p>
+        <div id="schedule-controls" hidden><label for="schedule-at">Send på dette tidspunkt</label><input id="schedule-at" type="datetime-local"></div>
+        <div class="draft-options"><button type="button" id="discard" class="text-button">Kassér kladde</button><button id="schedule-toggle" type="button" class="secondary" aria-expanded="false" aria-controls="schedule-controls">Planlæg</button></div>
       </div>
-      <ul id="draft-files" aria-label="Valgte vedhæftede filer" aria-live="polite" hidden></ul>
-      <p class="error" id="attachment-error" role="alert" hidden></p>
-      <p id="forward-files" class="file-note" hidden></p>
-      <p class="error" id="send-error" role="alert" hidden></p>
-      <div id="schedule-controls" hidden><label for="schedule-at">Send på dette tidspunkt</label><input id="schedule-at" type="datetime-local"></div>
-      <div class="compose-foot"><button type="button" id="discard" class="text-button">Kassér kladde</button><button id="schedule-toggle" type="button" class="secondary" aria-expanded="false" aria-controls="schedule-controls">Planlæg</button><button id="send" type="submit" class="primary"><span class="glyph" data-icon="sent" aria-hidden="true"></span><span id="send-label">Send mail</span></button></div>
+      <button id="send" type="submit" class="primary"><span class="glyph" data-icon="sent" aria-hidden="true"></span><span id="send-label">Send mail</span></button>
     </form>
   </dialog>
-  <div id="notice" class="notice" role="status" hidden></div>
 </body>
 </html>

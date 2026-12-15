@@ -13,15 +13,18 @@ const record = {
   replyAddresses:['eva@example.test'], replyAllTo:['eva@example.test'], labels:[], hasAttachments:true,
   attachments:[{id:'2', name:'original.pdf', size:12}]
 };
-async function mailbox(t, engine = chromium, supportsAttachments = true) {
+async function mailbox(t, engine = chromium, {supportsAttachments = true, withSent = false, phone} = {}) {
   const browser = await engine.launch(engine === chromium ? {channel:process.env.WEBMAIL_BROWSER} : {});
   t.after(() => browser.close());
-  const context = await browser.newContext({viewport:{width:engine === webkit ? 375 : 1150,height:800}});
+  const context = await browser.newContext(phone ? {viewport:phone, isMobile:true, hasTouch:true} :
+    {viewport:{width:engine === webkit ? 375 : 1150,height:800}});
+  const folders = [{id:'inbox',name:'INBOX',role:'inbox',unread:0}];
+  if (withSent) folders.push({id:'outgoing',name:'Sent Items',role:'sent',unread:0});
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
   const apiCalls = [], errors = [];
   page.on('pageerror', err => errors.push(String(err)));
-  const state = {nextStatus:200, sessionStatus:200, supportsAttachments, legacyPost:false};
+  const state = {nextStatus:200, sessionStatus:200, supportsAttachments, legacyPost:false, receipt:{sent:true,savedCopy:true}};
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== origin) return route.abort();
@@ -38,8 +41,10 @@ async function mailbox(t, engine = chromium, supportsAttachments = true) {
       return route.fulfill({status:state.sessionStatus,json:{error:'Prøv igen.'}});
     const data = {
       '/api/session':session, '/api/login':session, '/api/labels':{labels:[],pending:[],hidden:[]},
-      '/api/folders':{folders:[{id:'inbox',name:'INBOX',role:'inbox',unread:0}]},
-      '/api/messages':{messages:[record]}, '/api/messages/1.4':record,
+      '/api/folders':{folders},
+      '/api/messages':{messages:url.searchParams.get('folder') === 'outgoing'
+        ? [{...record, folder:'outgoing', subject:'Sendt testmail'}] : [record]},
+      '/api/messages/1.4':record,
     };
     if (path === '/api/send' || path === '/api/scheduled') {
       const wire = req.postDataJSON();
@@ -48,7 +53,8 @@ async function mailbox(t, engine = chromium, supportsAttachments = true) {
         return route.fulfill({status:400, json:{error:'Kontrollér modtager, besked og længde.'}});
       const status = state.nextStatus;
       state.nextStatus = 200;
-      return route.fulfill({status, json:status === 200 ? (path.endsWith('scheduled') ? {id:'plan',status:'pending'} : {sent:true}) : {error:'Midlertidig fejl'}});
+      const receipt = path.endsWith('scheduled') ? {id:'plan',status:'pending'} : state.receipt;
+      return route.fulfill({status, json:status === 200 ? receipt : {error:'Midlertidig fejl'}});
     }
     return route.fulfill({status:Object.hasOwn(data,path) ? 200 : 404, json:data[path] || {}});
   });
@@ -57,6 +63,90 @@ async function mailbox(t, engine = chromium, supportsAttachments = true) {
   t.after(() => assert.deepEqual(errors, []));
   return {page, state, apiCalls};
 }
+
+// Check the actual hit target before tapping. Playwright would otherwise scroll
+// a button sideways into view, hiding a regression in the portrait layout.
+async function checkVisible(locator, scroll = false) {
+  const result = await locator.evaluate((el, scroll) => {
+    if (scroll) {
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (!['auto','scroll'].includes(getComputedStyle(parent).overflowY)) continue;
+        const box = el.getBoundingClientRect();
+        parent.scrollTop += box.top - parent.getBoundingClientRect().top + (box.height - parent.clientHeight) / 2;
+      }
+    }
+    const {left, top, right, bottom} = el.getBoundingClientRect();
+    const view = window.visualViewport;
+    return {
+      fits: left >= view.offsetLeft - 1 && right <= view.offsetLeft + view.width + 1 &&
+        top >= view.offsetTop - 1 && bottom <= view.offsetTop + view.height + 1,
+      reachable: el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+    };
+  }, scroll);
+  assert.deepEqual(result, {fits:true, reachable:true}, String(locator));
+}
+
+for (const [engine, phone] of [[chromium,{width:320,height:568}], [webkit,{width:375,height:667}]]) {
+  test('portrait composer scrolls vertically and confirms sending on ' + engine.name(), async t => {
+    const {page, state, apiCalls} = await mailbox(t, engine, {phone, withSent:true});
+    await checkVisible(page.locator('#account-toggle'));
+    await page.locator('#compose').tap();
+    await checkVisible(page.locator('#send'));
+    await page.locator('#recipient').fill('recipient@example.test');
+    await page.locator('#subject').fill('Sendt testmail');
+    await page.locator('#body').fill('På telefonen');
+    await page.locator('#attachment-input').setInputFiles(files);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    for (const scheduled of [false, true]) {
+      if (scheduled) await page.locator('#schedule-toggle').tap();
+      for (const selector of ['html','#composer','#draft','.draft-fields']) {
+        const overflow = await page.locator(selector).evaluate(el => el.scrollWidth - el.clientWidth);
+        assert.ok(overflow <= 1, selector + ' overflows by ' + overflow + 'px, scheduled=' + scheduled);
+      }
+      for (const selector of ['#attach-files','#attach-photos','#discard','#schedule-toggle']) {
+        await checkVisible(page.locator(selector), true);
+      }
+      if (scheduled) await checkVisible(page.locator('#schedule-at'), true);
+      await checkVisible(page.locator('#send'));
+    }
+    await page.locator('#schedule-toggle').tap();
+    await checkVisible(page.locator('#recipient'), true);
+    state.nextStatus = 503;
+    await page.locator('#send').tap();
+    await page.locator('#send-error').waitFor();
+    await checkVisible(page.locator('#send-error'));
+    assert.equal(await page.locator('#notice').isVisible(), false);
+    await page.locator('#send').tap();
+    const notice = page.locator('#notice');
+    await notice.waitFor();
+    assert.match(await notice.textContent(), /Mailen er sendt\./);
+    await checkVisible(notice);
+    const showSent = notice.getByRole('button',{name:'Vis Sendt'});
+    await checkVisible(showSent);
+    await showSent.tap();
+    await page.locator('#messages').getByText('Sendt testmail').waitFor();
+    assert.equal(await notice.isVisible(), false);
+    assert.equal(await page.locator('#folder-title').textContent(), 'Sendt');
+    assert.deepEqual(apiCalls.map(call => call.path), ['/api/send','/api/send']);
+  });
+}
+
+test('a partially rejected message without a saved copy shows the warning and no Sent shortcut', async t => {
+  const {page, state} = await mailbox(t, webkit, {phone:{width:375,height:667}, withSent:true});
+  state.receipt = {sent:true, savedCopy:false, warning:'Mailen blev afsendt. En kopi kunne ikke gemmes i Sendt.', refused:['no@example.test']};
+  await page.locator('#compose').tap();
+  await page.locator('#recipient').fill('yes@example.test, no@example.test');
+  await page.locator('#body').fill('Test');
+  await page.locator('#send').tap();
+  const notice = page.locator('#notice');
+  await notice.waitFor();
+  await checkVisible(notice);
+  assert.equal(await notice.getAttribute('data-kind'), 'warning');
+  assert.equal(await notice.getByRole('status').textContent(), state.receipt.warning + ' Afvist for no@example.test.');
+  assert.equal(await notice.getByRole('button',{name:'Vis Sendt'}).count(), 0);
+  await notice.getByRole('button',{name:'Luk besked'}).tap();
+  assert.equal(await notice.isVisible(), false);
+});
 
 test('selected files survive closing and retries, preserve binary bytes, and clear after send', async t => {
   const {page, state, apiCalls} = await mailbox(t);
@@ -139,6 +229,7 @@ test('the mobile composer combines selected photos and documents in one message'
   await page.locator('#recipient').fill('recipient@example.test');
   await page.locator('#send').click();
   await page.locator('#composer').waitFor({state:'hidden'});
+  assert.equal(await page.getByRole('button',{name:'Vis Sendt'}).count(), 0, 'no Sent folder available');
   assert.deepEqual(apiCalls[0].body.attachments, [photo, files[0]].map(file => ({
     filename:file.name, content:file.buffer.toString('base64'),
   })));
@@ -168,7 +259,7 @@ test('unreadable files identify the failed selection and keep the draft availabl
 });
 
 test('reply and scheduled forward carry uploaded files alongside original message references', async t => {
-  const {page, apiCalls} = await mailbox(t, webkit);
+  const {page, apiCalls} = await mailbox(t, webkit, {withSent:true});
   const more = page.locator('#messages .more-actions').first();
   await more.click();
   await page.getByRole('menuitem',{name:'Svar',exact:true}).click();
@@ -186,6 +277,8 @@ test('reply and scheduled forward carry uploaded files alongside original messag
   await page.locator('#send').click();
   await page.locator('#composer').waitFor({state:'hidden'});
   assert.equal(apiCalls[1].path, '/api/scheduled');
+  assert.match(await page.locator('#notice').textContent(), /Mailen er planlagt\./);
+  assert.equal(await page.getByRole('button',{name:'Vis Sendt'}).count(), 0);
   assert.ok(apiCalls[1].body.at > Date.now() / 1000);
   assert.deepEqual(apiCalls[1].body.message.forwardFiles, {id:record.id,folder:'inbox'});
   assert.deepEqual(apiCalls[1].body.message.attachments, [{filename:'tom.txt',content:''}]);
@@ -193,7 +286,7 @@ test('reply and scheduled forward carry uploaded files alongside original messag
 
 
 test('an old origin keeps uploads unavailable and still accepts ordinary text mail', async t => {
-  const {page, state, apiCalls} = await mailbox(t, chromium, false);
+  const {page, state, apiCalls} = await mailbox(t, chromium, {supportsAttachments:false});
   state.legacyPost = true;
   await page.locator('#compose').click();
   assert.equal(await page.locator('#attach-files').isDisabled(), true);

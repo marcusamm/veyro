@@ -36,6 +36,7 @@ final class MailboxUITests: XCTestCase {
     @MainActor
     func testLoginReadAndReplyToFixtureMessage() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-VeyroMailUITestFixture", "-AppleLanguages", "(da)", "-AppleLocale", "da_DK"]
         app.launch()
@@ -115,6 +116,14 @@ final class MailboxUITests: XCTestCase {
 
         // The fixture confirms delivery only for a reply bound to this original
         // folder and UID, with the expected recipient, text and security headers.
-        XCTAssertTrue(app.staticTexts["Mailen er sendt."].waitForExistence(timeout: 10), app.debugDescription)
+        let receipt = app.staticTexts["Mailen er sendt."]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10), app.debugDescription)
+        let showSent = app.buttons["mail-show-sent"]
+        requireHittable(showSent, in: app)
+        XCTAssertTrue(app.frame.contains(receipt.frame), app.debugDescription)
+        XCTAssertTrue(app.frame.contains(showSent.frame), app.debugDescription)
+        showSent.tap()
+        requireHittable(app.buttons["mail-row-51.1"], in: app)
+        XCTAssertFalse(showSent.exists, app.debugDescription)
     }
 }
