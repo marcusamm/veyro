@@ -11,26 +11,38 @@ final class MailboxUITests: XCTestCase {
     }
 
     @MainActor
-    private func declinePasswordSaveIfPresented(in app: XCUIApplication) {
+    private func declinePasswordSaveIfPresented(in app: XCUIApplication, beforeTapping row: XCUIElement) {
         let passwordPrompt = NSPredicate(
             format: "label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@",
             "Save Password", "Gem adgangskod", "Vil du gemme adgangskod"
         )
         let decline = NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Not Now", "Ikke nu")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for (surface, timeout) in [(app, 3.0), (springboard, 1.0)] {
-            for containers in [surface.sheets, surface.alerts] {
-                let prompt = containers.matching(passwordPrompt).firstMatch
-                guard prompt.waitForExistence(timeout: timeout) else { continue }
-                let button = prompt.buttons.matching(decline).firstMatch
-                requireHittable(button, in: app)
-                button.tap()
-                let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
-                                                           object: prompt)
-                XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 10), .completed, app.debugDescription)
-                return
-            }
+        let prompts = [app.sheets, app.alerts, springboard.sheets, springboard.alerts].map {
+            $0.matching(passwordPrompt).firstMatch
         }
+        // Password AutoFill can present a second window after the inbox has
+        // appeared. Recheck both processes while the first row is obscured.
+        // Scope the button to this prompt: the inbox also has an "Ikke nu".
+        let deadline = Date().addingTimeInterval(35)
+        repeat {
+            for prompt in prompts where prompt.exists {
+                let button = prompt.buttons.matching(decline).firstMatch
+                if button.exists, button.isHittable {
+                    button.tap()
+                    let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                                               object: prompt)
+                    XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 15), .completed, app.debugDescription)
+                    return
+                }
+            }
+            if row.isHittable {
+                // Allow a delayed sheet to settle before taking the snapshot.
+                if !prompts[0].waitForExistence(timeout: 3), row.isHittable { return }
+            } else {
+                _ = prompts[0].waitForExistence(timeout: 1)
+            }
+        } while Date() < deadline
     }
 
     @MainActor
@@ -52,7 +64,7 @@ final class MailboxUITests: XCTestCase {
 
         let row = app.buttons["mail-row-41.7"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
-        declinePasswordSaveIfPresented(in: app)
+        declinePasswordSaveIfPresented(in: app, beforeTapping: row)
         requireHittable(row, in: app)
         let screenshot = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
         screenshot.name = "VeyroMail-Indbakke"

@@ -26,7 +26,7 @@ jobs:
     runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    timeout-minutes: 25
+    timeout-minutes: 35
     outputs:
       release_tag: ${{ steps.version.outputs.tag }}
     steps:
