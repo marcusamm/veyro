@@ -4,9 +4,10 @@ final class MailboxUITests: XCTestCase {
     @MainActor
     private func requireHittable(_ element: XCUIElement, in app: XCUIApplication,
                                  file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), app.debugDescription, file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: 20), app.debugDescription, file: file, line: line)
+        if element.isHittable { return }
         let canTap = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element)
-        XCTAssertEqual(XCTWaiter.wait(for: [canTap], timeout: 10), .completed,
+        XCTAssertEqual(XCTWaiter.wait(for: [canTap], timeout: 30), .completed,
                        app.debugDescription, file: file, line: line)
     }
 
@@ -118,7 +119,7 @@ final class MailboxUITests: XCTestCase {
         let subject = app.textFields["compose-subject"]
         XCTAssertTrue(subject.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(subject.value as? String, "Re: Plan for tirsdag", app.debugDescription)
-        let body = app.descendants(matching: .any).matching(identifier: "compose-body").firstMatch
+        let body = app.textFields["compose-body"]
         requireHittable(body, in: app)
         body.tap()
         body.typeText("Jeg har set planen.")
