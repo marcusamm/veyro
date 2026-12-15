@@ -106,6 +106,7 @@ jobs:
             "$PLAYWRIGHT_IMAGE" bash -ec '
               node webmail/desktop/fixtures/mail-client.browser.cjs
               node webmail/desktop/fixtures/shell.browser.cjs
+              node --test webmail/desktop/fixtures/company-desktop.browser.cjs webmail/desktop/fixtures/company-store.browser.cjs
             '
       - name: Hent den testede iPhone-app til egen signering
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

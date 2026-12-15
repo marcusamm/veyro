@@ -56,6 +56,10 @@
     }
     let pending;
     return {
+      async remembered(email) {
+        const device = await availableDevice();
+        return !!device?.id && device.email === email;
+      },
       async roots() {
         try {
           return (await stored(root, 'readonly', store => store.getAllKeys())).filter(key =>

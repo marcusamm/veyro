@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - 'webmail/desktop/**'
+      - 'webmail/assets/*.html'
+      - 'webmail/assets/*.css'
+      - 'webmail/assets/*.js'
       - '.github/workflows/mail-desktop.yml'
 
 permissions:

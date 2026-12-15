@@ -88,6 +88,7 @@
   const folderNav = byId('folders').closest('nav');
   function showMobileFolders(show) {
     folderNav.dataset.expanded = String(show);
+    if (show) folderNav.scrollTop = 0;
     byId('choose-mail-view').setAttribute('aria-expanded', String(show));
   }
   byId('choose-mail-view').onclick = () => showMobileFolders(folderNav.dataset.expanded !== 'true');
@@ -124,7 +125,15 @@
     return error instanceof ApiError || (desktopLogin && error instanceof Error && Number.isInteger(error.status))
       ? error.message : 'Forbindelsen blev afbrudt. Kontrollér din forbindelse.';
   }
-  async function api(path, options = {}) {
+  const desktop = !external && window.createCompanyDesktop?.(mailboxRoot, desktopLogin,
+    {ApiError, reconnect, readDraft, restoreDraft, isSending: () => sending});
+  function api(path, options = {}) {
+    if (desktop && path === 'session' && !options.signal)
+      options = {...options, signal:AbortSignal.timeout(10000)};
+    const request = () => fetchApi(path, options);
+    return desktop ? desktop.request(path, options, request) : request();
+  }
+  async function fetchApi(path, options) {
     const {body, signal, idempotencyKey, method = 'GET'} = options;
     const anonymous = path === 'recovery/request';
     const current = anonymous ? null : session;
@@ -143,7 +152,7 @@
         if (renewed && current === session && (!current || renewed.email === current.email)) {
           if (current) current.csrfToken = renewed.csrfToken;
           if (path === 'session') return renewed;
-          if (method === 'GET' || path === 'logout') return api(path, {...options, restored:true});
+          if (method === 'GET' || path === 'logout') return fetchApi(path, {...options, restored:true});
           throw new ApiError('Appen er forbundet igen. Prøv handlingen igen.', 409);
         }
         if (current && session === current) loggedOut('Din session er udløbet. Log ind igen.');
@@ -156,14 +165,35 @@
   function setError(id, value = '') {
     byId(id).textContent = value;
     byId(id).hidden = !value;
+    if (value && byId('composer').open && byId('draft').contains(byId(id)))
+      byId(id).scrollIntoView({block:'nearest'});
   }
-  function notify(value) {
+  function dismissNotice() {
     clearTimeout(noticeTimer);
-    byId('notice').textContent = value;
+    byId('notice').hidden = true;
+    byId('notice-text').replaceChildren();
+    byId('show-sent').hidden = true;
+  }
+  byId('close-notice').onclick = dismissNotice;
+  byId('show-sent').onclick = () => {
+    const sent = folders.find(f => f.role === 'sent');
+    dismissNotice();
+    if (!sent) return notify('Mappen Sendt er ikke længere tilgængelig.');
+    chooseFolder(sent);
+    byId('folder-title').focus({preventScroll:true});
+  };
+  function notify(value, kind = '', showSent = false) {
+    dismissNotice();
+    byId('notice').dataset.kind = kind;
     byId('notice').hidden = false;
-    noticeTimer = setTimeout(() => { byId('notice').hidden = true; }, 7000);
+    if (kind === 'sent') byId('notice-text').append(icon('check'));
+    byId('notice-text').append(value);
+    byId('show-sent').hidden = !showSent || !folders.some(f => f.role === 'sent');
+    if (kind !== 'warning') noticeTimer = setTimeout(dismissNotice, kind ? 12000 : 7000);
   }
   function resetDraft() {
+    if (desktop) void desktop.saveDraft(true);
+    missingAttachments = false;
     byId('draft').reset();
     toggleSchedule(false);
     reply = null; sendAttempt = null;
@@ -180,6 +210,7 @@
   }
   byId('show-password').onclick = () => revealPassword(byId('password').type === 'password');
   function loggedOut(reason = '') {
+    if (desktop) void desktop.end();
     mailNotifications?.stop();
     if (reason && session && hasDraft()) reason += ' Den usendte kladde i denne fane blev kasseret, da sessionen ophørte.';
     session = null;
@@ -198,7 +229,7 @@
     byId('password-form').reset();
     document.body.classList.add('entry');
     folderRequest?.abort(); listRequest?.abort(); detailRequest?.abort();
-    clearTimeout(searchTimer); clearTimeout(noticeTimer);
+    clearTimeout(searchTimer); dismissNotice();
     if (byId('composer').open) byId('composer').close();
     resetDraft();
     folders = []; folder = null; messages = []; cursor = null; selected = null;
@@ -206,7 +237,7 @@
     drawFilters(); listState('');
     byId('mail-count').textContent = ''; byId('folder-title').textContent = 'Indbakke';
     byId('back-folder').textContent = 'Tilbage til mappen'; byId('older').hidden = true;
-    byId('address').textContent = ''; byId('search').value = ''; byId('notice').hidden = true;
+    byId('address').textContent = ''; byId('search').value = '';
     byId('account').hidden = byId('workspace').hidden = byId('connecting').hidden = true;
     byId('gate').hidden = byId('choose-provider').hidden = false;
     byId('external-login').hidden = !external;
@@ -215,7 +246,9 @@
     byId('external-remember').checked = false;
     byId('password').value = '';
     byId('remember-me').checked = !!desktopLogin;
-    if (desktopLogin) byId('remember-hint').textContent = 'Husk denne computer, indtil du logger ud.';
+    if (desktopLogin) byId('remember-hint').textContent = desktop
+      ? 'Husk login, og gem seneste mails og en tekstkladde krypteret på computeren, indtil du logger ud.'
+      : 'Husk denne computer, indtil du logger ud.';
     revealPassword(false);
     document.title = 'Log ind · Veyro Mail';
     setError(external ? 'external-error' : 'login-error', reason ||
@@ -225,19 +258,21 @@
     if (external) refreshProviderAvailability();
     if (matchMedia('(min-width: 46.01rem)').matches && document.activeElement === document.body) byId(external ? 'provider' : 'email').focus({preventScroll: true});
   }
-  function loggedIn(data) {
-    if (typeof data.email !== 'string' || !data.email.trim() || typeof data.csrfToken !== 'string' || !data.csrfToken || external !== (data.external === true)) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
+  async function loggedIn(data, offline = false) {
+    if (typeof data.email !== 'string' || !data.email.trim() || (!offline && (typeof data.csrfToken !== 'string' || !data.csrfToken)) || external !== (data.external === true)) throw new ApiError('Postkassen returnerede en ugyldig session.', 502);
     if (!external && location.hash === '#calendar-login') {
       location.replace(mailboxRoot + 'calendar');
       return;
     }
-    session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: !external && data.canManageLabels === true,
+    const owner = session = {email: data.email, csrfToken: data.csrfToken, canManageLabels: !external && data.canManageLabels === true,
       canSendAttachments: data.capabilities?.sendAttachments === true};
-    void mailNotifications?.start(session);
+    if (desktop) await desktop.sessionStart(data, offline);
+    if (session !== owner) return;
+    if (!offline) void mailNotifications?.start(session);
     updateAttachmentPicker();
     clearMailboxLinks();
     byId('external-password').value = '';
-    byId('open-recovery-settings').hidden = external || data.canManageRecovery === false;
+    byId('open-recovery-settings').hidden = offline || external || data.canManageRecovery === false;
     byId('open-administration').hidden = external || data.canManageOrganizations !== true;
     if (forgotDialog.open) forgotDialog.close();
     document.body.classList.remove('entry');
@@ -249,15 +284,42 @@
     loadFolders();
     refreshLabelCatalog().catch(error => notify(message(error)));
   }
+  async function reconnect() {
+    const current = session;
+    if (!current) return;
+    try {
+      const data = await api('session');
+      if (session !== current) return;
+      if (data.email !== current.email || typeof data.csrfToken !== 'string' || !data.csrfToken || data.external)
+        return loggedOut('Postkassen er skiftet. Log ind igen.');
+      current.csrfToken = data.csrfToken;
+      current.canSendAttachments = data.capabilities?.sendAttachments === true;
+      current.canManageLabels = data.canManageLabels === true;
+      byId('open-recovery-settings').hidden = data.canManageRecovery === false;
+      byId('open-administration').hidden = data.canManageOrganizations !== true;
+      desktop.online();
+      updateAttachmentPicker();
+      await loadFolders(!!folder);
+      if (session !== current) return;
+      if (folder && !changing.size) await loadList(false, true);
+      if (session === current) await refreshLabelCatalog();
+    } catch (error) {
+      if (session === current && error.status === 403) return loggedOut('Adgangen til postkassen blev afvist.');
+      if (session === current) notify(message(error));
+    }
+  }
   async function connect() {
     byId('connect-again').hidden = true;
     byId('connection-status').textContent = 'Henter din postkasse …';
     try {
-      loggedIn(await api('session'));
+      await loggedIn(await api('session'));
       sessionChanges?.postMessage('changed');
     }
     catch (error) {
       if (error.status === 401) return loggedOut();
+      if (desktop && error.status === 403) return loggedOut('Adgangen til postkassen blev afvist.');
+      const local = desktop && await desktop.offlineProfile(error);
+      if (local) return loggedIn(local, true);
       byId('connection-status').textContent = message(error);
       byId('connect-again').hidden = false;
       if (scopedSlot) {
@@ -277,7 +339,7 @@
       const remember = byId('remember-me').checked;
       const result = desktopLogin ? await desktopLogin.login(credentials, remember)
         : await api('login', {method:'POST', body:{...credentials, rememberMe:remember}});
-      loggedIn(result);
+      await loggedIn(result);
       if (desktopLogin && remember && !result.deviceId) notify('Du er logget ind for denne session. Vedvarende login afventer en serveropdatering.');
       sessionChanges?.postMessage('changed');
     }
@@ -391,7 +453,7 @@
         if (!approved || dest.username || dest.password) throw new ApiError('Udbyderens loginadresse kunne ikke bekræftes.', 502);
         location.assign(dest.href);
       } else {
-        loggedIn(await api('login', {method: 'POST', body}));
+        await loggedIn(await api('login', {method: 'POST', body}));
         sessionChanges?.postMessage('changed');
       }
     } catch (error) {
@@ -435,6 +497,8 @@
   byId('cancel-add-account').onclick = () => addDialog.close();
   addDialog.onclose = () => byId(session ? 'account-toggle' : 'choose-provider').focus();
   async function verifyCurrentMailbox(owner, signal) {
+    // An offline profile has no CSRF token. Revalidate it before comparing live sessions.
+    if (desktop?.offline && session === owner) return desktop.sync();
     const data = await api('session', {signal});
     if (session === owner && (data.email !== owner.email || data.csrfToken !== owner.csrfToken ||
         external !== (data.external === true))) {
@@ -539,6 +603,7 @@
     const link = event.target.closest('a.switch-mailbox, a[data-add-kind]');
     if (!link || event.defaultPrevented) return;
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!sending && desktop?.draftSaved) return;
     if (sending || (hasDraft() && !confirm('Skift postkasse og kassér kladden i denne fane?'))) {
       event.preventDefault();
       return;
@@ -804,6 +869,7 @@
   }
   function chooseFolder(f, view = '', label = '') {
     clearTimeout(searchTimer);
+    byId('list-scroll').closest('.mailbox').scrollTop = 0;
     sidebarView = view; sidebarLabel = label;
     showMobileFolders(false);
     senderFilter = ''; availableLabels = [];
@@ -1457,6 +1523,7 @@
     return updateMessage(snoozeTarget, 'snooze', {until: until.toISOString()}, 'Udsat til ' + dateTime.format(until) + '.');
   });
   function refreshInbox() {
+    if (desktop && desktop.offline) return;
     if (document.hidden || !session || !folder || document.querySelector('dialog[open]')) {
       void mailNotifications?.poll();
       return;
@@ -1767,6 +1834,7 @@
         sendAttempt = null;
         setError('attachment-error');
         renderDraftFiles();
+        if (desktop) desktop.edited();
         const buttons = list.querySelectorAll('button');
         (buttons[index] || buttons[index - 1] || byId('attach-files')).focus();
       };
@@ -1816,6 +1884,7 @@
     sendAttempt = null;
     setError('attachment-error');
     renderDraftFiles();
+    if (desktop) desktop.edited();
   };
   function readDraftFile(file) {
     return new Promise((resolve, reject) => {
@@ -1859,7 +1928,44 @@
     }
     openCompose(draft);
   }
+  // Mobile keyboards can shrink and pan the visual viewport without changing 100dvh.
+  const composer = byId('composer');
+  function fitComposer() {
+    const view = window.visualViewport;
+    if (!composer.open || !view || view.scale !== 1) return;
+    composer.style.setProperty('--compose-height', view.height + 'px');
+    composer.style.setProperty('--compose-top', view.offsetTop + 'px');
+  }
+  window.visualViewport?.addEventListener('resize', fitComposer);
+  window.visualViewport?.addEventListener('scroll', fitComposer);
+  let missingAttachments = false;
+  function readDraft() {
+    if (!hasDraft() && !missingAttachments) return null;
+    return {
+      recipient:byId('recipient').value, cc:byId('cc').value, subject:byId('subject').value, text:byId('body').value,
+      reply:reply && {kind:reply.kind, id:reply.id, folder:reply.folder, files:reply.files},
+      files:missingAttachments || draftFiles.length > 0,
+      schedule:byId('schedule-controls').hidden ? '' : byId('schedule-at').value,
+      attempt:draftFiles.length ? null : sendAttempt,
+    };
+  }
+  function restoreDraft(saved) {
+    byId('recipient').value = saved.recipient;
+    byId('cc').value = saved.cc;
+    byId('subject').value = saved.subject;
+    byId('body').value = saved.text;
+    reply = saved.reply;
+    sendAttempt = saved.attempt;
+    missingAttachments = saved.files;
+    if (saved.schedule) { byId('schedule-at').value = saved.schedule; toggleSchedule(true); }
+    if (reply?.files || reply?.kind === 'attachment') {
+      byId('forward-files').hidden = false;
+      byId('forward-files').textContent = reply.kind === 'attachment' ? 'Vedhæftet: Original mail (.eml)' : 'De oprindelige vedhæftede filer følger med.';
+    }
+    renderDraftFiles();
+  }
   function openCompose(target) {
+    if (!session) return;
     if (target && (target.id !== reply?.id || target.folder !== reply?.folder || target.kind !== reply?.kind)) {
       if (hasDraft() && !confirm('Kassér den åbne kladde og begynd på denne mail?')) return;
       resetDraft(); reply = target;
@@ -1874,9 +1980,14 @@
     }
     const titles = {reply: 'Svar på mail', replyAll: 'Svar alle', forward: 'Videresend mail', attachment: 'Videresend som vedhæftet fil', copy: 'Rediger som ny mail'};
     byId('compose-title').textContent = reply ? titles[reply.kind] : 'Ny mail';
-    if (session && !session.canSendAttachments) refreshAttachmentCapability(session).catch(() => {});
-    byId('composer').showModal();
+    if (session && !session.canSendAttachments && !desktop?.offline) refreshAttachmentCapability(session).catch(() => {});
+    dismissNotice();
+    composer.showModal();
+    fitComposer();
+    composer.querySelector('.draft-fields').scrollTop = 0;
     (byId('recipient').value ? byId('body') : byId('recipient')).focus();
+    if (missingAttachments) setError('attachment-error','Kladdens tekst er gemt. Vælg filerne igen, før du sender.');
+    if (target && desktop) desktop.edited();
   }
   function toggleSchedule(active) {
     byId('schedule-controls').hidden = !active;
@@ -1890,7 +2001,10 @@
       byId('schedule-at').focus();
     }
   }
-  byId('schedule-toggle').onclick = () => toggleSchedule(byId('schedule-controls').hidden);
+  byId('schedule-toggle').onclick = () => {
+    toggleSchedule(byId('schedule-controls').hidden);
+    if (desktop) desktop.edited();
+  };
   document.addEventListener('veyro:unsubscribe-draft', event => {
     if (!session) return;
     const target = event.detail;
@@ -1905,7 +2019,8 @@
   };
   byId('draft').onsubmit = async event => {
     event.preventDefault();
-    if (sending) return;
+    if (!session || sending || desktop?.offline) return;
+    if (missingAttachments && !confirm('Kladden havde vedhæftninger før genstart. Send kun med de filer, der er valgt nu?')) return;
     const input = {to: byId('recipient').value.trim(), subject: byId('subject').value, text: byId('body').value};
     const cc = byId('cc').value.trim();
     if (cc) input.cc = cc;
@@ -1920,6 +2035,7 @@
     const body = schedule ? {at, message:input} : input;
     const payload = JSON.stringify(body);
     if (sendAttempt?.payload !== payload) sendAttempt = {payload, key: crypto.randomUUID()};
+    if (desktop) void desktop.saveDraft();
     const owner = session;
     const files = draftFiles;
     sending = true; setError('send-error');
@@ -1946,27 +2062,29 @@
       if (schedule) {
         if (!result.id) throw new ApiError('Planlægningen kunne ikke bekræftes. Kontrollér listen Planlagt.',502);
         resetDraft(); byId('composer').close();
-        notify(result.status === 'pending' ? 'Mailen er planlagt.' : 'Se afsendelsens status i Planlagt eller Sendt.');
+        notify(result.status === 'pending' ? 'Mailen er planlagt.' : 'Se afsendelsens status i Planlagt eller Sendt.', 'scheduled');
         document.dispatchEvent(new Event('veyro:schedule-changed'));
         return;
       }
       if (!result.sent) throw new ApiError('Afsendelsen kunne ikke bekræftes. Kontrollér Sendt.', 502);
       resetDraft(); byId('composer').close();
-      const notices = [result.warning || 'Mailen er sendt.'];
+      const warning = result.warning || (result.savedCopy === false && 'Mailen er sendt, men en kopi kunne ikke gemmes i Sendt.');
+      const notices = [warning || 'Mailen er sendt.'];
       if (result.refused?.length) notices.push('Afvist for ' + result.refused.join(', ') + '.');
-      notify(notices.join(' '));
+      notify(notices.join(' '), warning || result.refused?.length ? 'warning' : 'sent', result.savedCopy !== false);
       if (folder?.role === 'sent') loadList();
     } catch (error) {
       if (session === owner && files === draftFiles) setError('send-error', error instanceof ApiError ? message(error) : 'Forbindelsen blev afbrudt under afsendelse. Tjek Sendt, før du prøver igen.');
     } finally {
       sending = false;
       controls.forEach(el => { el.disabled = false; });
+      if (desktop?.offline) byId('send').disabled = true;
       updateAttachmentPicker();
       byId('send-label').textContent = byId('schedule-controls').hidden ? 'Send mail' : 'Planlæg afsendelse';
     }
   };
   window.addEventListener('beforeunload', event => {
-    if (session && hasDraft()) { event.preventDefault(); event.returnValue = ''; }
+    if (session && hasDraft() && (sending || !desktop?.draftSaved)) { event.preventDefault(); event.returnValue = ''; }
   });
   // A restored history entry must check that the mailbox still belongs to this browser session.
   window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
