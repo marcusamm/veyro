@@ -167,6 +167,46 @@ struct MessageRow: View {
     }
 }
 
+struct MailNoticeBanner: View {
+    let notice: MailNotice
+    var showSent: (() -> Void)? = nil
+    let close: () -> Void
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let accent = notice.isWarning ? Color.orange : Color.green
+        let layout = size.isAccessibilitySize || notice.isWarning
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: 8))
+        HStack(spacing: 8) {
+            Image(systemName: notice.isWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(accent).accessibilityHidden(true)
+            layout {
+                // Long lists of rejected recipients must not crowd out the entire mailbox.
+                ViewThatFits(in: .vertical) {
+                    Text(notice.text).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { Text(notice.text) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: 120, alignment: .leading)
+                if let showSent {
+                    Button("Vis Sendt", action: showSent)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("mail-show-sent")
+                }
+            }
+            Button(action: close) {
+                Label("Luk besked", systemImage: "xmark")
+                    .labelStyle(.iconOnly).frame(width: 44, height: 44)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 6)
+        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .background(Color.mailPaper)
+    }
+}
+
 struct MailProblem: View {
     let text: String
     let retry: () async -> Void

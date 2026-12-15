@@ -94,14 +94,15 @@ struct ComposeMailView: View {
                     }
                 }
                 MailAttachmentPicker(attachments: $attachments, importing: $importing, errorText: $errorText)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
                 if let errorText {
-                    Section {
-                        Label(errorText, systemImage: "exclamationmark.circle")
-                    }
+                    MailNoticeBanner(notice: MailNotice(error: errorText)) { self.errorText = nil }
                 }
             }
             .scrollContentBackground(.hidden).background(Color.mailPaper)
             .scrollDismissesKeyboard(.interactively)
+            .scrollIndicatorsFlash(onAppear: true)
             .disabled(sending)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
