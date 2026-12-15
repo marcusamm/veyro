@@ -1,5 +1,5 @@
 'use strict';
-const {app} = require('electron');
+const {app, Menu} = require('electron');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs/promises');
@@ -9,7 +9,7 @@ const {randomUUID} = require('node:crypto');
 const {bootstrap} = require('../main.cjs');
 const {SHELL_URL} = require('../security.cjs');
 let runtime, server, temp, offline = false, documentLoads = 0;
-const confirmations = [], opened = [];
+const confirmations = [], opened = [], unexpectedRequests = [];
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(fn, label) { for (let i = 0; i < 400; i++) { if (await fn()) return; await wait(25); } throw new Error(`Timed out: ${label}`); }
 async function run() {
@@ -30,13 +30,39 @@ async function run() {
     cancel: (id) => { pendingGoogle.get(id)?.reject(new Error('Login blev annulleret.')); pendingGoogle.delete(id); },
     cancelAll: () => { for (const id of pendingGoogle.keys()) testOAuth.cancel(id); },
   };
+  let loginRequest;
   temp = await fs.mkdtemp(path.join(os.tmpdir(), 'veyro-desktop-smoke-'));
   server = http.createServer((request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    if (!url.pathname.startsWith('/api/') && !['/attachment','/administration'].includes(url.pathname)) {
+      unexpectedRequests.push(url.pathname);
+      response.writeHead(404).end();
+      return;
+    }
     if (offline) { request.socket.destroy(); return; }
+    if (url.pathname.startsWith('/api/')) {
+      response.setHeader('Content-Type', 'application/json');
+      if (url.pathname === '/api/browser-accounts') return response.end('{"slots":[]}');
+      if (url.pathname === '/api/folders') return response.end('{"folders":[{"id":"inbox","role":"inbox","name":"INBOX"}]}');
+      if (url.pathname === '/api/labels') return response.end('{"labels":[],"pending":[],"hidden":[]}');
+      if (url.pathname === '/api/messages') return response.end('{"messages":[]}');
+      if (url.pathname === '/api/login' && request.method === 'POST') {
+        let body = '';
+        request.on('data', chunk => { body += chunk; });
+        request.on('end', () => {
+          loginRequest = {body, cookie:request.headers.cookie, origin:request.headers.origin};
+          response.end('{"email":"company@example.test","csrfToken":"fixture-only"}');
+        });
+        return;
+      }
+      response.writeHead(401).end('{"error":"Log ind igen."}');
+      return;
+    }
     if (request.url === '/attachment') { response.writeHead(200, {'Content-Disposition': 'attachment; filename="smoke.txt"', 'Content-Type': 'application/octet-stream'}); response.end('Veyro attachment smoke'); return; }
+    // Only the access-controlled administration page is served by this fixture.
     documentLoads++;
-    response.writeHead(200, {'Content-Type': 'text/html'});
-    response.end(`<!doctype html><html><body style="font-family:system-ui;background:#faf9f6;padding:40px"><h1>Veyro Mail · testkonto</h1><p>Isoleret session og sikker desktop-skal.</p><span id="load-id">${documentLoads}</span><a id="download" href="/attachment">Gem vedhæftning</a></body></html>`);
+    response.writeHead(200, {'Content-Type':'text/html', 'Cache-Control':'no-store'});
+    response.end(`<!doctype html><h1>Administration · testkonto</h1><span id="load-id">${documentLoads}</span>`);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -138,6 +164,7 @@ async function run() {
   assert.deepEqual(await fs.readdir(path.join(temp, 'vault')), []);
   // Complete the real renderer action without typed email/name. No company
   // membership or remote Veyro session is created by this Google profile.
+  await until(() => shell.executeJavaScript('!document.getElementById("welcome-google").disabled'), 'Google button reset after cancellation');
   const beforeDoubleClick = googleConnectCalls;
   await shell.executeJavaScript('document.getElementById("welcome-google").click();document.getElementById("welcome-google").click()');
   await until(() => runtime.state().accounts.length === 1 && !runtime.state().googleConnecting && !runtime.state().dialogOpen && runtime.state().status === 'ready', 'Google profile added');
@@ -191,9 +218,11 @@ async function run() {
   confirmations.length = 0;
   await runtime.shellAction('add', {kind: 'veyro', label: 'Veyro fixture'});
   const firstId = runtime.state().activeId;
-  await until(() => runtime.state().status === 'ready', 'initial remote page');
+  await until(() => runtime.state().status === 'ready', 'locally packaged company inbox');
   const first = runtime.views.get(firstId).view.webContents;
   assert.match(first.getUserAgent(), /VeyroMailDesktop\//);
+  await until(() => first.executeJavaScript('document.querySelector("#login")?.checkVisibility()'), 'company API requested a login');
+  assert.equal(await first.executeJavaScript('typeof createCompanyStore === "function" && typeof createCompanyDesktop === "function"'), true);
   await until(() => first.executeJavaScript(darkMedia), 'company inbox follows desktop theme');
   await runtime.shellAction('setTheme', {theme:'light'});
   await until(async () => !await first.executeJavaScript(darkMedia), 'live theme change in company inbox');
@@ -213,6 +242,23 @@ async function run() {
   await second.executeJavaScript('document.cookie="account=second;path=/"');
   await runtime.shellAction('switch', {id: firstId});
   assert.match(await first.executeJavaScript('document.cookie'), /account=first/);
+  await first.executeJavaScript(`
+    document.getElementById('email').value = 'company@example.test';
+    document.getElementById('password').value = 'synthetic-only';
+    document.getElementById('remember-me').checked = false;
+    document.getElementById('login-submit').click();
+  `);
+  await until(() => first.executeJavaScript('document.querySelector(".desktop-sync [role=status]")?.checkVisibility()'), 'active company mailbox');
+  assert.equal(await first.executeJavaScript('document.querySelector(".desktop-sync [role=status]").textContent'), 'Online');
+  assert.equal(loginRequest.origin, origin);
+  assert.equal(loginRequest.cookie, 'account=first');
+  assert.deepEqual(JSON.parse(loginRequest.body), {email:'company@example.test', password:'synthetic-only'});
+  const menuItems = Menu.getApplicationMenu().items.flatMap(item => item.submenu?.items || []);
+  menuItems.find(item => item.accelerator === 'CmdOrCtrl+F').click();
+  await until(() => first.executeJavaScript('document.activeElement?.id === "search"'), 'search shortcut');
+  menuItems.find(item => item.accelerator === 'CmdOrCtrl+N').click();
+  await until(() => first.executeJavaScript('document.getElementById("composer").open'), 'compose shortcut');
+  await first.executeJavaScript('document.getElementById("close-compose").click()');
   await runtime.shellAction('rename', {id: firstId, label: 'Privat'});
   assert.equal(runtime.state().accounts[0].label, 'Privat');
   await first.executeJavaScript('window.open("https://example.com/test")');
@@ -229,13 +275,38 @@ async function run() {
     assert.equal(item.getSaveDialogOptions().title, 'Gem vedhæftning');
     item.setSavePath(downloadPath); // Only the test harness bypasses the native Save dialog.
   });
-  await first.executeJavaScript('document.getElementById("download").click()');
+  await first.executeJavaScript(`(() => {
+    const link = document.createElement('a');
+    link.href = '/attachment';
+    document.body.append(link);
+    link.click();
+    link.remove();
+  })()`);
   await until(async () => { try { return (await fs.readFile(downloadPath, 'utf8')) === 'Veyro attachment smoke'; } catch { return false; } }, 'attachment download');
+  await runtime.shellAction('section', {section: 'calendar'});
+  await until(() => first.getURL() === `${origin}/calendar` && runtime.state().section === 'calendar', 'calendar navigation');
+  await until(() => first.executeJavaScript('document.querySelector("#login")?.checkVisibility()'), 'local calendar login');
   await runtime.shellAction('section', {section: 'chat'});
   await until(() => first.getURL() === `${origin}/team#chat`, 'team navigation');
   await runtime.shellAction('section', {section: 'intranet'});
   await until(() => first.getURL() === `${origin}/team#intranet`, 'intranet navigation');
   await until(() => runtime.state().status === 'ready' && !first.isLoading(), 'intranet document loaded');
+  assert.equal(await first.executeJavaScript('!!document.querySelector("#team")'), true);
+  // The account renderer and its login UI still load if the API is offline.
+  offline = true;
+  await runtime.shellAction('section', {section:'mail'});
+  await until(() => first.getURL() === origin + '/' && runtime.state().status === 'ready', 'offline inbox from app files');
+  await until(() => first.executeJavaScript('document.querySelector("#connect-again")?.checkVisibility()'), 'offline login retry button');
+  assert.match(await first.executeJavaScript('document.getElementById("connection-status").textContent'), /forbind|offline|netværk/i);
+  assert.equal(await first.executeJavaScript('!!document.querySelector(".desktop-sync [role=status]")'), true);
+  assert.equal(runtime.views.get(firstId).view.getVisible(), true);
+  assert.equal(documentLoads, 0);
+  assert.deepEqual(unexpectedRequests, [], 'company documents and static assets must never reach the server');
+
+  // Network-only administration keeps the shell fallback and early retry path.
+  offline = false;
+  await first.loadURL(origin + '/administration');
+  assert.equal(documentLoads, 1);
   offline = true;
   await runtime.shellAction('retry');
   await until(() => runtime.state().status === 'offline', 'offline fallback');
@@ -260,6 +331,7 @@ async function run() {
   assert.match(await first.executeJavaScript('document.body.innerText'), /testkonto/);
   assert.ok(documentLoads > previousDocument);
   assert.equal(await first.executeJavaScript('Number(document.getElementById("load-id").textContent)'), documentLoads);
+  assert.deepEqual(unexpectedRequests, []);
   const firstSession = first.session;
   await runtime.shellAction('remove', {id: firstId});
   assert.equal(runtime.views.has(firstId), false);

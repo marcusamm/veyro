@@ -1,0 +1,33 @@
+/* The app rail owns account and workspace navigation. */
+:root { --bar: 3.65rem; }
+body:not(.entry) .appbar { padding: 0 1.25rem; gap: .85rem; }
+body:not(.entry) .appbar .brand, .app-links, .mobile-download, .mail-art { display:none; }
+.entry .appbar { height:4rem; }
+.entry-desk { grid-template-columns: minmax(0, 27rem); justify-content:center; min-height:calc(100vh - 5rem); }
+.entry h1 { font-size:3.75rem; }
+.entry .desktop-sync { display:none; }
+.desktop-sync { display:flex; flex:1; align-items:center; gap:1rem; font-size:.85rem; color:var(--mail-muted); }
+.desktop-sync span:before { content:''; display:inline-block; width:.5rem; height:.5rem; margin-right:.5rem; border-radius:50%; background:var(--mail-good); }
+.desktop-sync.offline { color:var(--mail-warning); }
+.desktop-sync.offline span:before { background:var(--mail-warning); }
+.desktop-sync button,.account summary { min-height:2.1rem; font-size:.81rem; padding:.4rem .8rem; }
+.desktop-save { color:var(--mail-muted); font-size:.78rem; margin-left:auto; }
+.workspace { grid-template-columns: clamp(11.5rem,18vw,16rem) clamp(16rem,30vw,30rem) minmax(0,1fr); }
+.folders { padding:1rem .75rem; }
+.folders .folder { justify-content:flex-start; font-size:.83rem; min-height:2.22rem; padding:.42rem .5rem; }
+.folder .folder-label { position:static; width:auto; height:auto; clip-path:none; overflow-wrap:anywhere; }
+.folder-count { display:block; }
+.folders .compose { margin-bottom:.85rem; }
+.folders .compose > span:last-child { position:static; width:auto; height:auto; clip-path:none; }
+.desktop-resume { display:block; background:var(--mail-selected); color:var(--mail-ink); width:100%; margin-bottom:.85rem; min-height:2.25rem; font-size:.85rem; border-radius:.45rem; }
+.list-head { padding-top:1.15rem; }
+.folder-summary h1 { font-size:1.7rem; }
+.message-list .message-row { padding-block:.8rem; }
+.reader { padding:1.8rem clamp(1.25rem,2.25vw,3rem); }
+.letter h2 { font-size:clamp(1.8rem,2.6vw,3rem); }
+@media (max-width:46rem) {
+  .folders { padding:.45rem .75rem; }
+  .folders .compose, .desktop-resume { margin-bottom:0; }
+  .desktop-resume { width:auto; }
+  .desktop-sync { gap:.4rem; }
+}

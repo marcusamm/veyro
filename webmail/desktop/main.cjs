@@ -5,6 +5,7 @@ const path = require('node:path');
 const {randomUUID} = require('node:crypto');
 const policy = require('./security.cjs');
 const {createVault} = require('./vault.cjs');
+const {installCompanyAssets} = require('./company-assets.cjs');
 const {createUpdater, UpdateError} = require('./app-updates.cjs');
 const {confirmRestart} = require('./update-install.cjs');
 const {RecentMessages, onlyOtherReadAcknowledgements} = require('./recent-messages.cjs');
@@ -68,7 +69,7 @@ async function bootstrap(options = {}) {
       const trusted = native ? policy.trustedDocument(wc.getURL(),policy.CLIENT_URL) : policy.allowedRemote(wc.getURL(),origin);
       if (!trusted) continue;
       const dirty = await wc.executeJavaScript(native ? "Boolean(document.querySelector('#compose-dialog[open]'))" :
-        "Boolean(document.querySelector('#composer[open], #post-dialog[open]') || ['recipient','cc','subject','body','message-text'].some(id => document.getElementById(id)?.value))");
+        "Boolean(document.querySelector('#composer[open], #post-dialog[open]') || document.getElementById('message-text')?.value || (!document.querySelector('#draft[data-saved]') && ['recipient','cc','subject','body'].some(id => document.getElementById(id)?.value)))");
       if (dirty) throw new UpdateError('Du har en åben kladde eller usendt tekst. Gem, send eller kassér den før genstart.');
     }
   }
@@ -389,7 +390,9 @@ async function bootstrap(options = {}) {
     const native = account.kind === 'external';
     const ses = configureSession(account.id, native);
     if (native && !(await ses.protocol.isProtocolHandled('veyro'))) await installProtocol(ses, account.id);
-    // Remote mail intentionally has NO preload and no privileged bridge.
+    // Keep the existing cookie and device-key partition. The UI ships in
+    // app.asar, and company pages still have no preload or privileged bridge.
+    if (!native) await installCompanyAssets(ses, origin);
     const preferences = {...policy.secureWebPreferences, session: ses};
     if (native) preferences.preload = path.join(__dirname, 'mail-preload.cjs');
     const view = new WebContentsView({webPreferences: preferences});
@@ -416,13 +419,15 @@ async function bootstrap(options = {}) {
       if (isMainFrame && code !== -3) { entry.failed = true; entry.status = 'offline'; layout(); publish(); }
     });
     view.webContents.on('render-process-gone', () => { entry.status = 'offline'; layout(); publish(); });
-    view.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-      if (isMainFrame) {
-        const parsed = new URL(url);
-        entry.section = parsed.pathname === '/team' ? (parsed.hash === '#intranet' ? 'intranet' : 'chat') : 'mail';
-        publish();
-      }
-    });
+    function updateSection(url) {
+      const parsed = new URL(url);
+      const path = parsed.pathname.replace(/^\/u\/[0-9a-f]{32}\//, '/');
+      if (path === '/team') entry.section = parsed.hash === '#intranet' ? 'intranet' : 'chat';
+      else entry.section = path === '/calendar' ? 'calendar' : 'mail';
+      publish();
+    }
+    view.webContents.on('did-navigate', (_event, url) => updateSection(url));
+    view.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => { if (isMainFrame) updateSection(url); });
     layout();
     void view.webContents.loadURL(native ? policy.CLIENT_URL : origin).catch(() => {});
     return entry;
@@ -500,12 +505,15 @@ async function bootstrap(options = {}) {
       case 'remove': return removeAccount(payload.id);
       case 'section': {
         const account = accountById(activeId);
-        if (account.kind !== 'veyro' && payload.section !== 'mail') throw new Error('Chat og intranet kræver adgang til en Veyro-firmakonto.');
-        const routes = {mail: '/', chat: '/team#chat', intranet: '/team#intranet'};
-        if (!(payload.section in routes)) throw new Error('Ukendt område.');
+        if (account.kind !== 'veyro' && payload.section !== 'mail') throw new Error('Dette område kræver adgang til en Veyro-firmakonto.');
+        const routes = {mail: '/', calendar: '/calendar', chat: '/team#chat', intranet: '/team#intranet'};
+        if (!Object.hasOwn(routes, payload.section)) throw new Error('Ukendt område.');
         const entry = views.get(activeId);
         entry.section = payload.section;
-        void entry.view.webContents.loadURL(account.kind === 'external' ? policy.CLIENT_URL : `${origin}${routes[payload.section]}`).catch(() => {});
+        const currentURL = entry.view.webContents.getURL();
+        const slot = policy.allowedRemote(currentURL, origin) && /^\/u\/[0-9a-f]{32}(?=\/)/.exec(new URL(currentURL).pathname);
+        const accountPrefix = slot ? slot[0] : '';
+        void entry.view.webContents.loadURL(account.kind === 'external' ? policy.CLIENT_URL : `${origin}${accountPrefix}${routes[payload.section]}`).catch(() => {});
         publish(); return state();
       }
       case 'retry': {
@@ -748,11 +756,25 @@ async function bootstrap(options = {}) {
     return writes ? operation.finally(() => { activeMailWrites--; }) : operation;
   });
   function currentContents() { return views.get(activeId)?.view.webContents; }
+  function mailShortcut(action) {
+    const entry = views.get(activeId);
+    if (dialogOpen || promptOpen || updateLocked || entry?.section !== 'mail') return;
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) return;
+    const url = contents.getURL();
+    if (entry.native ? !policy.trustedDocument(url, policy.CLIENT_URL) :
+      !policy.allowedRemote(url, origin) || !/^\/(?:[ue]\/[0-9a-f]{32}\/)?$/.test(new URL(url).pathname)) return;
+    const operation = action === 'compose' ? "document.getElementById('compose')?.click()" :
+      "document.getElementById('search')?.select()";
+    void contents.executeJavaScript("if (!document.querySelector('dialog[open]') && document.getElementById('compose')?.getClientRects().length) " + operation).catch(() => {});
+  }
   function buildMenu() {
     const active = () => currentContents();
     const template = [
       ...(process.platform === 'darwin' ? [{role: 'appMenu', label: 'Veyro Mail'}] : []),
       {label: 'Konto', submenu: [
+        {label: 'Ny mail', accelerator: 'CmdOrCtrl+N', click: () => mailShortcut('compose')},
+        {label: 'Søg i mappen', accelerator: 'CmdOrCtrl+F', click: () => mailShortcut('search')},
         {label: 'Tilføj konto…', accelerator: 'CmdOrCtrl+Shift+A', click: () => { dialogOpen = true; layout(); window.webContents.send('veyro:open-add'); }},
         {type: 'separator'}, {role: process.platform === 'darwin' ? 'close' : 'quit'},
       ]},
