@@ -1,0 +1,16 @@
+name = "aj-veyro-demo"
+main = "worker.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+# A route in front of this one existing custom domain, never a new custom domain.
+routes = [{ pattern = "aj.veyro.dk/*", zone_name = "veyro.dk" }]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+
+[observability]
+enabled = false
