@@ -278,9 +278,12 @@ dialog::backdrop{background:#101618a6}
   .stock-card{flex-basis:92%}.stock-body{padding:18px}
   .stock-body .facts{font-size:13px}.facts span{margin-inline:1px}
   .enquiry{padding:20px}
-  .tabs{margin-bottom:22px;padding:4px}
-  .tabs button{flex-direction:column;gap:6px;font-size:14px;padding:10px;text-wrap:balance}
-  .fields{grid-template-columns:minmax(0,1fr);gap:16px}
+  .tabs{margin-bottom:14px;padding:4px}
+  .tabs button{flex-direction:column;gap:5px;font-size:14px;padding:8px;text-wrap:balance}
+  .fields{grid-template-columns:minmax(0,1fr);gap:12px}
+  .fields label,.plate-field{gap:5px}
+  .fields h2{margin-block:2px 6px}
+  .submit-line{gap:10px}
   .fields p{font-size:14px}
   .submit-line,.foot-base{flex-direction:column;align-items:stretch}
   .submit-line .btn{width:100%}
@@ -310,6 +313,8 @@ dialog::backdrop{background:#101618a6}
   .benefits .icon{display:none}
 }
 @media(max-width:359px){
+  .head-actions .btn{white-space:nowrap;padding-inline:12px}
+  .head-actions .btn .icon{display:none}
   .work,.feature,.enquiry{padding:15px}
   #hero-form .btn .icon{display:none}
   .identity{gap:4px}.identity small{font-size:10px;padding:2px 4px}
