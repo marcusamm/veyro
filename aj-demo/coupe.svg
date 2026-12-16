@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 215" fill="none" stroke="#bce3d3" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
+  <defs>
+    <g id="wheel">
+      <circle r="48" stroke-width="2.6"/><circle r="39"/><circle r="35"/><circle r="9"/><circle r="5"/>
+      <g id="spoke"><path d="M-5-8-12-32M-1-9-5-34M4-9 10-33"/><path d="M-25-24-11-7-10 2"/></g>
+      <use href="#spoke" transform="rotate(72)"/><use href="#spoke" transform="rotate(144)"/><use href="#spoke" transform="rotate(216)"/><use href="#spoke" transform="rotate(288)"/>
+    </g>
+    <pattern id="grid" width="23" height="23" patternUnits="userSpaceOnUse"><path d="M23 0H0V23" opacity=".22" stroke-width="1"/></pattern>
+  </defs>
+  <rect x="7" y="12" width="622" height="189" fill="url(#grid)" stroke="none"/>
+  <g stroke-width="1" opacity=".58"><path d="M8 196H633M37 18v189M606 13v195M502 169v40M154 169v40M49 32h536M228 18h183M7 149h624" stroke-dasharray="9 6 2 6"/><path d="M25 42h24m-12-12v24M594 42h24m-12-12v24M25 196h24m557-12v24M307 32h24m-12-12v24"/></g>
+  <g transform="translate(0,-2)">
+    <use href="#wheel" x="154" y="150"/><use href="#wheel" x="500" y="150"/>
+    <path d="M98 171 36 160l-8-10 4-23 13-21q17-14 56-23l84-11 60-31q50-22 135-19c61 1 98 18 143 37l62 8 14 10-3 15 9 13-1 27-9 5-6 17-34 10c6-53-27-70-55-70-37 0-60 29-56 76H210c4-41-17-76-56-76-31 0-59 24-56 77Z" stroke-width="3"/>
+    <path d="M33 140l42-4 18-21-19-2-33 10m8-18 25-2 36-15-39 4M39 153l47 6M105 82l99-4 193 2 125-13M215 75l46-26q33-18 97-18c41 0 76 9 118 26l16 7-88 8Zm54-26q19-7 32-9m73-8-5 41m14-40 6 39m-6 8 8 43-6 33M226 81l-7 24 7 51 203-3 7-20 23-39-5-15M208 109l226-16 84-9 68-7m-373 69 210-15m-210 31h227m-86-67h18m47-7h17M597 89l-49 3 19 10h34m-39 30 40-4m-42 21 28-5m-300-69-27 4-6-4 2-10 23 1Z"/>
+    <path d="M87 146c7-41 33-61 67-61 30 0 56 18 64 46m224-28c14-13 31-18 58-18 37 0 64 21 68 55M44 145l34 4m122-71 41-24m186 15 20-5" opacity=".7"/>
+  </g>
+</svg>

@@ -1,0 +1,71 @@
+name: AJ Auto demo
+on:
+  pull_request:
+    paths: ['aj-demo/**', '.github/workflows/aj-demo.yml']
+  push:
+    branches: [main]
+    paths: ['aj-demo/**', '.github/workflows/aj-demo.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aj-veyro-demo-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Byg kun demoen
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix aj-demo --ignore-scripts --no-audit --no-fund
+          npm run build --prefix aj-demo
+          npm run check --prefix aj-demo
+          node --check aj-demo/client.js
+      - name: Kontrollér domæne og adskillelse fra rigtige bookinger
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          with open('aj-demo/wrangler.toml','rb') as f:
+              config = tomllib.load(f)
+          assert config['name'] == 'aj-veyro-demo' and config['main'] == 'worker.ts'
+          assert config['routes'] == [{'pattern':'aj.veyro.dk/*','zone_name':'veyro.dk'}]
+          assert config['workers_dev'] is False and config['preview_urls'] is False
+          assert config['assets']['directory'] == './dist'
+          assert set(config) == {'name','main','compatibility_date','workers_dev','preview_urls','routes','assets','observability'}
+          PY
+          npx --no-install wrangler deploy --dry-run --config aj-demo/wrangler.toml --outdir "$RUNNER_TEMP/aj-build"
+          cp "$RUNNER_TEMP/aj-build/worker.js" "$RUNNER_TEMP/aj-build/worker.mjs"
+          node aj-demo/isolation.mjs "$RUNNER_TEMP/aj-build/worker.mjs"
+      - name: Udgiv kun på aj.veyro.dk
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler deploy --config aj-demo/wrangler.toml
+      - name: Tjek demo, billager og kalender
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          for i in {1..10}; do
+            if curl -fsS --max-time 15 https://aj.veyro.dk/ -o "$RUNNER_TEMP/home.html" &&
+               grep -q 'data-aj-demo="true"' "$RUNNER_TEMP/home.html" &&
+               grep -q 'class="stock-count"' "$RUNNER_TEMP/home.html" &&
+               curl -fsS --max-time 15 https://aj.veyro.dk/booking -o "$RUNNER_TEMP/booking.html" &&
+               grep -q 'data-aj-demo="true"' "$RUNNER_TEMP/booking.html" &&
+               curl -fsS --max-time 15 https://aj.veyro.dk/demo/icons.svg -o /dev/null &&
+               curl -fsS --max-time 15 https://aj.veyro.dk/demo/api/config | jq -e '.services | type == "array"'; then
+              echo 'Demoen, billageret og kalenderen svarer.'
+              exit 0
+            fi
+            sleep 6
+          done
+          exit 1
