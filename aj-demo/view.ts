@@ -31,7 +31,7 @@ export function shell(content:string,booking=false) {
   return `<!doctype html>
 <html lang="da"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#141619">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#1b1922">
 <title>${booking?'Book tid':'Autoværksted og biler til salg'} i Slagelse | AJ Auto · Demo</title>
 <link rel="icon" href="/aj-logo.png">
 <link rel="preload" href="/demo/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -91,7 +91,7 @@ function workshop() {
     <div class="drawing" aria-hidden="true"></div>
     <h2>Værksted &amp; service</h2>
     <p>Indtast din nummerplade, og vælg en opgave. <br>Så ringer vi med et prisoverslag.</p>
-    <form method="dialog" id="hero-form">${plate('hero-plate')}<button class="btn mint">Få pris ${arrow}</button></form>
+    <form method="dialog" id="hero-form">${plate('hero-plate')}<button class="btn on-dark">Få pris ${arrow}</button></form>
     <div class="direct"><a href="/booking">${icon('calendar-days')}Book tid direkte</a>${call}</div>
     <div class="assurance">${icon('shield-check')}Vi aftaler altid prisen med dig først.</div>
   </article>`;
@@ -166,7 +166,7 @@ function enquiries(settings: Settings | null) {
       <div class="plate-field">Nummerplade${plate('price-plate')}</div>
       <label>Opgave<select name="job" required><option value="">Vælg opgave</option>${[...options].map(job=>`<option>${esc(job)}</option>`).join('')}</select></label>
       ${contactFields}
-      <div class="wide submit-line"><small>${demoText}</small><button class="btn mint">Få pris ${arrow}</button></div>
+      <div class="wide submit-line"><small>${demoText}</small><button class="btn on-dark">Få pris ${arrow}</button></div>
       <p class="wide receipt" tabindex="-1" id="price-status" role="status" hidden></p>
     </form>
     <form class="fields" id="trade-form" role="tabpanel" aria-labelledby="trade-tab" method="dialog" autocomplete="off" hidden>
@@ -175,7 +175,7 @@ function enquiries(settings: Settings | null) {
       ${field('Kilometerstand','km','type="number" min="0" max="9999999" placeholder="Antal km" inputmode="numeric"')}
       <label class="wide">Bilens stand<select name="condition" required><option value="">Vælg stand</option><option>Meget pæn</option><option>Almindelig brug</option><option>Trænger til lidt</option></select></label>
       ${contactFields}
-      <div class="wide submit-line"><small>${demoText}</small><button class="btn mint">Få en vurdering ${arrow}</button></div>
+      <div class="wide submit-line"><small>${demoText}</small><button class="btn on-dark">Få en vurdering ${arrow}</button></div>
       <p class="wide receipt" tabindex="-1" id="trade-status" role="status" hidden></p>
     </form>
   </section>`;
